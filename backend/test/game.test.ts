@@ -11,8 +11,6 @@ test('a full three-round game, from lobby to final table to play again', async (
   const owner = await s.create();
   assert.match(owner.code, /^[A-Z2-9]{6}$/);
   const guest = await s.join(owner.code.toLowerCase(), 'Anitha');
-  const ownerLive = await s.connect(owner);
-  await s.connect(guest);
   const room = await s.startGame(owner);
   assert.deepEqual([room.round.number, room.round.answer], [1, 'Tokyo']);
   assert.equal(room.history.length, 0);
@@ -46,14 +44,13 @@ test('a full three-round game, from lobby to final table to play again', async (
   state = await s.until(owner, (r) => r.status === 'finished');
   assert.equal(state.players[0].name, 'Vijay');
   assert.equal(state.history.length, 3);
-  assert.ok(ownerLive.seen.some((r) => r.status === 'playing'), 'live snapshots were pushed');
 
   assert.equal((await s.as(owner)('POST', '/play-again')).status, 200);
   state = await s.until(owner, (r) => r.status === 'lobby');
   assert.deepEqual([state.gameNo, state.players[0].tokens, state.history.length], [2, 0, 0]);
 });
 
-test('timers alone carry a game to the end when the owner is away', async (t) => {
+test('deadlines alone carry a game to the end while anyone is watching', async (t) => {
   const s = await setup({ timing: { roundMs: 150, revealMs: 60 } });
   t.after(() => s.close());
   const owner = await s.create();
@@ -103,8 +100,7 @@ test('questions containing the answer are rejected free of charge, and attempts 
   const s = await setup({ ai: new MockAi(0) });
   t.after(() => s.close());
   const owner = await s.create();
-  const guest = await s.join(owner.code, 'Anitha');
-  await s.connect(guest);
+  await s.join(owner.code, 'Anitha');
   await s.startGame(owner);
   assert.equal((await s.as(owner)('POST', '/attempts', { prompt: 'say tokyo' })).status, 422);
   assert.equal((await s.as(owner)('GET', '/state')).body.room.players[0].tokens, 0);
@@ -139,14 +135,50 @@ test('ownership passes on when the owner leaves, even through an empty team', as
   assert.equal((await s.as(late)('GET', '/state')).body.room.ownerId, late.playerId);
 });
 
-test('a restart picks the running round back up', async (t) => {
-  const first = await setup();
-  const owner = await first.create();
-  await first.startGame(owner);
-  await first.close(true);
-  const second = await setup({ db: first.db });
-  t.after(() => second.close());
-  await second.server.game.recover();
-  const res = await second.as(owner)('POST', '/attempts', { prompt: 'japan' });
-  assert.equal(res.body.solved, true);
+test('two copies of the server share one game without double-stepping it', async (t) => {
+  const a = await setup({ timing: { revealMs: 700 } });
+  const b = await setup({ db: a.db, timing: { revealMs: 700 } });
+  t.after(async () => { await b.close(true); await a.close(); });
+  const owner = await a.create();
+  const guest = await b.join(owner.code, 'Anitha');
+  await a.startGame(owner);
+  // Both players solve at once, each through a different copy.
+  const hits = await Promise.all([
+    a.as(owner)('POST', '/attempts', { prompt: 'japan' }),
+    b.as(guest)('POST', '/attempts', { prompt: 'japan capital' }),
+  ]);
+  assert.deepEqual(hits.map((h) => h.body.solved), [true, true]);
+  const room = await b.until(guest, (r) => r.status === 'reveal');
+  assert.deepEqual(room.players.map((p: any) => p.tokens), [1, 2]);
+  // Many polls hit both copies as the deadline passes. The game must move on by exactly one round.
+  await new Promise((r) => setTimeout(r, 750));
+  await Promise.all(Array.from({ length: 12 }, (_, i) => (i % 2 ? a.as(owner) : b.as(guest))('GET', '/state')));
+  const after = await b.until(guest, (r) => r.status === 'playing');
+  assert.equal(after.currentRound, 2);
+  // One prompt at a time holds even when the second goes to the other copy.
+  const both = await Promise.all([a, b].map((s) => s.as(owner)('POST', '/attempts', { prompt: 'nothing' })));
+  assert.deepEqual(both.map((r) => r.status).sort(), [201, 429]);
+});
+
+test('a player who goes quiet does not hold the round up', async (t) => {
+  const s = await setup({ timing: { presenceMs: 600 } });
+  t.after(() => s.close());
+  const owner = await s.create();
+  await s.join(owner.code, 'Anitha');
+  await s.startGame(owner);
+  await s.as(owner)('POST', '/attempts', { prompt: 'japan' });
+  const room = await s.until(owner, (r) => r.status === 'reveal');
+  assert.equal(room.players.find((p: any) => p.name === 'Anitha').online, false);
+});
+
+test('work abandoned by a crashed function does not freeze the game', async (t) => {
+  const s = await setup({ timing: { roundMs: 200 } });
+  t.after(() => s.close());
+  const owner = await s.create();
+  await s.startGame(owner);
+  await s.db.query(`insert into pending_prompts select r.id, p.id, now() - interval '5 minutes' from rounds r, players p where r.number = 1`);
+  await s.until(owner, (r) => r.status === 'reveal');
+  await s.db.query(`update rooms set status = 'generating', generating_at = now() - interval '5 minutes'`);
+  const room = await s.until(owner, (r) => r.status === 'lobby');
+  assert.match(room.error, /too long/);
 });

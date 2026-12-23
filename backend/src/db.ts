@@ -1,3 +1,4 @@
+import { attachDatabasePool } from '@vercel/functions';
 import pg from 'pg';
 
 export type Row = Record<string, any>;
@@ -9,6 +10,7 @@ export interface Db extends Queryable {
   close(): Promise<void>;
 }
 
+/** Safe to run again. The probe in openPg looks for the last table, so add new tables after it and update the probe. */
 const SCHEMA = `
 create table if not exists rooms (
   id uuid primary key default gen_random_uuid(),
@@ -61,6 +63,19 @@ create table if not exists attempts (
 create index if not exists attempts_round_player on attempts (round_id, player_id);
 create index if not exists attempts_player on attempts (player_id);
 create index if not exists rooms_created on rooms (created_at);
+alter table players add column if not exists last_seen_at timestamptz not null default now();
+alter table rooms add column if not exists generating_at timestamptz;
+create table if not exists pending_prompts (
+  round_id uuid not null references rounds(id) on delete cascade,
+  player_id uuid not null references players(id) on delete cascade,
+  started_at timestamptz not null default clock_timestamp(),
+  primary key (round_id, player_id)
+);
+create table if not exists rate_limits (
+  key text primary key,
+  hits int not null,
+  resets_at timestamptz not null
+);
 `;
 
 export async function openDb(url: string): Promise<Db> {
@@ -86,10 +101,13 @@ async function openPglite(dir: string): Promise<Db> {
 }
 
 async function openPg(url: string): Promise<Db> {
-  const pool = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 15_000 });
+  const pool = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 15_000, idleTimeoutMillis: 10_000 });
+  attachDatabasePool(pool); // Closes idle connections before Vercel pauses the function. Does nothing elsewhere.
   // Neon closes idle connections; without a listener that would crash the process.
   pool.on('error', (err) => console.error('Postgres idle connection error:', err.message));
-  await pool.query(SCHEMA);
+  const { rows } = await pool.query(`select to_regclass('rate_limits') is not null as ready`);
+  // One multi-statement query is one transaction, and the lock stops two cold starts from racing.
+  if (!rows[0].ready) await pool.query(`select pg_advisory_xact_lock(721104); ${SCHEMA}`);
   return {
     query: async <T extends Row>(sql: string, params?: unknown[]) => (await pool.query(sql, params)).rows as T[],
     tx: async (fn) => {

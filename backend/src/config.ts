@@ -12,20 +12,24 @@ const schema = z
       .string()
       .default('http://localhost:3000')
       .transform((v) => v.split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean)),
-    TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+    // Vercel puts exactly one proxy in front of the app.
+    TRUST_PROXY: z.coerce.number().int().min(0).default(process.env.VERCEL ? 1 : 0),
     ROOM_TTL_DAYS: z.coerce.number().positive().default(7),
   })
   .refine((c) => c.AI_PROVIDER === 'mock' || c.GEMINI_API_KEY, {
     path: ['GEMINI_API_KEY'],
     message: 'is empty. Add a key, or set AI_PROVIDER=mock to try the game without one',
+  })
+  .refine((c) => !process.env.VERCEL || !c.DATABASE_URL.startsWith('pglite:'), {
+    path: ['DATABASE_URL'],
+    message: 'must be a Postgres address on Vercel, which has no disk to keep a local database on',
   });
 
 export function loadConfig() {
   const parsed = schema.safeParse(process.env);
   if (!parsed.success) {
-    console.error('Check backend/.env:');
-    for (const issue of parsed.error.issues) console.error(`  ${issue.path.join('.')} ${issue.message}`);
-    process.exit(1);
+    const list = parsed.error.issues.map((issue) => `  ${issue.path.join('.')} ${issue.message}`).join('\n');
+    throw new Error(`Check the settings (backend/.env, or Environment Variables on Vercel):\n${list}`);
   }
   return parsed.data;
 }

@@ -1,9 +1,9 @@
+import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { io, type Socket } from 'socket.io-client';
 import { MockAi, type Ai } from '../src/ai.js';
 import { openDb, type Db } from '../src/db.js';
 import type { Timing } from '../src/game.js';
-import { buildServer } from '../src/server.js';
+import { buildApp } from '../src/http.js';
 
 export const ORIGIN = 'http://localhost:3000';
 export const avatar = { shape: 0, color: 1, eyes: 2, mouth: 3, hat: 4 };
@@ -16,15 +16,15 @@ export interface Seat {
 
 export async function setup(options: { ai?: Ai; timing?: Partial<Timing>; db?: Db } = {}) {
   const db = options.db ?? (await openDb(process.env.TEST_DATABASE_URL ?? 'pglite:memory'));
-  const server = buildServer({
+  const app = buildApp({
     db,
     ai: options.ai ?? new MockAi(5),
     webOrigin: [ORIGIN],
-    timing: { revealMs: 60_000, graceMs: 50, ...options.timing },
+    timing: { revealMs: 60_000, presenceMs: 15_000, ...options.timing },
   });
-  await new Promise<void>((r) => server.http.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${(server.http.address() as AddressInfo).port}`;
-  const sockets: Socket[] = [];
+  const http = createServer(app);
+  await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
 
   async function call(method: string, path: string, body?: unknown, token?: string) {
     const res = await fetch(`${base}/api${path}`, {
@@ -37,30 +37,13 @@ export async function setup(options: { ai?: Ai; timing?: Partial<Timing>; db?: D
   const as = (seat: Seat) => (method: string, path: string, body?: unknown) =>
     call(method, `/rooms/${seat.code}${path}`, body, seat.token);
 
-  async function connect(seat: Seat, origin = ORIGIN) {
-    const socket = io(base, {
-      auth: { code: seat.code, token: seat.token },
-      transports: ['websocket'],
-      extraHeaders: { origin },
-      reconnection: false,
-    });
-    sockets.push(socket);
-    const seen: any[] = [];
-    socket.on('room', (s) => seen.push(s));
-    await new Promise<void>((resolve, reject) => {
-      socket.on('connect', () => resolve());
-      socket.on('connect_error', reject);
-    });
-    return { socket, seen };
-  }
-
-  async function until(seat: Seat, test: (room: any) => boolean, ms = 5000) {
+  async function until(seat: Seat, test: (room: any) => boolean, ms = 6000) {
     const deadline = Date.now() + ms;
     for (;;) {
       const { body } = await as(seat)('GET', '/state');
       if (body.room && test(body.room)) return body.room;
       if (Date.now() > deadline) throw new Error(`Timed out. Last state: ${JSON.stringify(body)}`);
-      await new Promise((r) => setTimeout(r, 40));
+      await new Promise((r) => setTimeout(r, 60));
     }
   }
 
@@ -72,14 +55,14 @@ export async function setup(options: { ai?: Ai; timing?: Partial<Timing>; db?: D
     await as(owner)('PATCH', '/settings', { category: 'General', rounds: 3, roundSeconds: 60, ...settings });
     const res = await as(owner)('POST', '/start');
     if (res.status !== 202) throw new Error(JSON.stringify(res));
-    return until(owner, (r) => r.status === 'playing');
+    return (await as(owner)('GET', '/state')).body.room;
   }
 
   return {
-    db, server, base, call, as, connect, until, create, join, startGame,
+    db, base, call, as, until, create, join, startGame,
     async close(keepDb = false) {
-      sockets.forEach((s) => s.close());
-      await server.close();
+      http.closeAllConnections();
+      await new Promise((r) => http.close(r));
       if (!keepDb) await db.close();
     },
   };

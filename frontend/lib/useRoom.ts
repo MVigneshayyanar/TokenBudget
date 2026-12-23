@@ -1,9 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { io, type Socket } from 'socket.io-client';
 import { ApiError, messageOf, request } from './api';
-import { API_URL } from './config';
 import { dropSeat, getSeat } from './storage';
 import type { Attempt, Room, Seat } from './types';
 
@@ -13,7 +11,22 @@ interface State {
   demo: boolean;
 }
 
-/** Live view of one team: loads it, keeps it in sync, and sends this player's actions. */
+const ACTIVE_MS = 1200;
+const IDLE_MS = 3000;
+/** Must stay well under the server's 15 second presence window. */
+const HIDDEN_MS = 5000;
+
+/** How long to wait before asking again. Deadlines are met on the dot rather than up to a second late. */
+function nextDelay(room: Room | undefined) {
+  if (document.hidden) return HIDDEN_MS;
+  if (!room) return IDLE_MS;
+  const usual = room.status === 'finished' ? IDLE_MS : ACTIVE_MS;
+  const deadline = room.round?.endsAt ?? room.nextAt;
+  const left = deadline === null ? 0 : deadline - room.now + 100;
+  return left > 100 && left < usual ? left : usual;
+}
+
+/** Live view of one team: loads it, keeps checking for changes, and sends this player's actions. */
 export function useRoom(code: string) {
   const [seat, setSeat] = useState<Seat | null>(null);
   const [state, setState] = useState<State | null>(null);
@@ -22,17 +35,8 @@ export function useRoom(code: string) {
   const [error, setError] = useState<string | null>(null);
   /** Server clock minus this device's clock, so every countdown agrees. */
   const [clockOffset, setClockOffset] = useState(0);
+  const refresh = useRef<() => void>(() => {});
   const leaving = useRef(false);
-
-  const applyRoom = useCallback((room: Room) => {
-    setClockOffset(room.now - Date.now());
-    setState((prev) => {
-      if (!prev) return prev;
-      if (room.now < prev.room.now) return prev;
-      const sameRound = room.gameNo === prev.room.gameNo && room.currentRound === prev.room.currentRound;
-      return { ...prev, room, attempts: sameRound ? prev.attempts : [] };
-    });
-  }, []);
 
   useEffect(() => {
     const mine = getSeat(code);
@@ -41,57 +45,69 @@ export function useRoom(code: string) {
       return;
     }
     setSeat(mine);
-    let retry: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout>;
     let closed = false;
+    let running = false;
+    let again = false;
 
-    const gone = () => {
+    const poll = async () => {
+      clearTimeout(timer);
       if (closed || leaving.current) return;
-      dropSeat(code);
-      setEnded('removed');
-      socket.disconnect();
-    };
-    const load = async () => {
+      if (running) {
+        again = true; // Something changed while a check was in flight, so check once more after it.
+        return;
+      }
+      running = true;
+      let room: Room | undefined;
       try {
-        const next = await request<State>('GET', `/rooms/${code}/state`, undefined, mine.token);
-        if (closed) return;
-        setClockOffset(next.room.now - Date.now());
+        const next = await request<State>('GET', `/rooms/${code}/state`, undefined, mine.token, AbortSignal.timeout(12_000));
+        if (closed || leaving.current) return;
+        room = next.room;
+        const offset = room.now - Date.now();
+        // Ignore ordinary network jitter, which would make the countdown stutter.
+        setClockOffset((prev) => (Math.abs(prev - offset) > 400 ? offset : prev));
         setState(next);
         setError(null);
+        setOnline(true);
       } catch (err) {
-        if (closed) return;
-        if (err instanceof ApiError && err.status === 401) gone();
-        else {
-          setError(messageOf(err));
-          clearTimeout(retry);
-          retry = setTimeout(load, 3000);
+        if (closed || leaving.current) return;
+        if (err instanceof ApiError && err.status === 401) {
+          dropSeat(code);
+          setEnded('removed');
+          closed = true;
+          return;
         }
+        setError(messageOf(err));
+        setOnline(false);
+      } finally {
+        running = false;
       }
+      timer = setTimeout(poll, again ? 0 : nextDelay(room));
+      again = false;
     };
+    const onVisible = () => void (document.hidden || poll());
 
-    const socket: Socket = io(API_URL, { auth: { code, token: mine.token }, reconnectionDelayMax: 4000 });
-    socket.on('connect', () => {
-      setOnline(true);
-      void load(); // Catches up on anything missed while disconnected.
-    });
-    socket.on('disconnect', () => setOnline(false));
-    socket.on('connect_error', (err) => {
-      setOnline(false);
-      if (err.message === 'unauthorized') gone();
-      else if (!socket.active) setTimeout(() => !closed && socket.connect(), 2000);
-    });
-    socket.on('room', applyRoom);
-    socket.on('removed', gone);
-    void load();
+    refresh.current = () => void poll();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    void poll();
 
     return () => {
       closed = true;
-      clearTimeout(retry);
-      socket.disconnect();
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
     };
-  }, [code, applyRoom]);
+  }, [code]);
 
   const act = useCallback(
-    <T,>(method: string, path: string, body?: unknown) => request<T>(method, `/rooms/${code}${path}`, body, seat?.token),
+    async <T,>(method: string, path: string, body?: unknown) => {
+      try {
+        return await request<T>(method, `/rooms/${code}${path}`, body, seat?.token);
+      } finally {
+        refresh.current();
+      }
+    },
     [code, seat],
   );
 
@@ -100,7 +116,7 @@ export function useRoom(code: string) {
     async (prompt: string) => {
       const attempt = await act<Attempt>('POST', '/attempts', { prompt });
       setState((prev) =>
-        // A reload or a new round may have landed while the prompt was running.
+        // A check or a new round may have landed while the question was running.
         !prev || prev.room.currentRound !== sentIn || prev.attempts.some((a) => a.id === attempt.id)
           ? prev
           : { ...prev, attempts: [...prev.attempts, attempt] },

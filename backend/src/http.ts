@@ -1,22 +1,21 @@
 import { createHash } from 'node:crypto';
-import { createServer } from 'node:http';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { ipKeyGenerator, rateLimit, type Options, type Store } from 'express-rate-limit';
 import helmet from 'helmet';
-import { Server as SocketServer } from 'socket.io';
 import { z } from 'zod';
 import type { Ai } from './ai.js';
 import type { Db } from './db.js';
 import { Game, GameError, type Player, type Timing } from './game.js';
 import { LIMITS } from './rules.js';
 
-export interface ServerOptions {
+export interface AppOptions {
   db: Db;
   ai: Ai;
   webOrigin: string[];
   trustProxy?: number;
   timing?: Timing;
+  ttlDays?: number;
   /** Shown in the UI so nobody mistakes the demo AI for Gemini. */
   demo?: boolean;
 }
@@ -40,6 +39,37 @@ const settings = z.strictObject({
 const attempt = z.strictObject({ prompt: cleanText(LIMITS.promptChars) });
 const codeSchema = z.string().trim().toUpperCase().regex(/^[A-Z2-9]{6}$/);
 
+/** Counts in Postgres, so the limit holds across every copy of the app Vercel starts. */
+class SharedStore implements Store {
+  localKeys = false;
+  private windowMs = 60_000;
+  constructor(
+    private db: Db,
+    public prefix: string,
+  ) {}
+  init(options: Options) {
+    this.windowMs = options.windowMs;
+  }
+  private key = (key: string) => createHash('sha256').update(`${this.prefix}:${key}`).digest('base64url');
+  async increment(key: string) {
+    const [row] = await this.db.query(
+      `insert into rate_limits as l (key, hits, resets_at) values ($1, 1, now() + make_interval(secs => $2))
+       on conflict (key) do update set
+         hits = case when l.resets_at <= now() then 1 else l.hits + 1 end,
+         resets_at = case when l.resets_at <= now() then excluded.resets_at else l.resets_at end
+       returning hits, resets_at`,
+      [this.key(key), this.windowMs / 1000],
+    );
+    return { totalHits: row!.hits as number, resetTime: new Date(row!.resets_at) };
+  }
+  async decrement(key: string) {
+    await this.db.query('update rate_limits set hits = greatest(hits - 1, 0) where key = $1', [this.key(key)]);
+  }
+  async resetKey(key: string) {
+    await this.db.query('delete from rate_limits where key = $1', [this.key(key)]);
+  }
+}
+
 function parse<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> {
   const result = schema.safeParse(input);
   if (result.success) return result.data;
@@ -53,27 +83,9 @@ function parseCode(input: unknown): string {
   return result.data;
 }
 
-export function buildServer({ db, ai, webOrigin, trustProxy = 0, timing, demo = false }: ServerOptions) {
+export function buildApp({ db, ai, webOrigin, trustProxy = 0, timing, ttlDays, demo = false }: AppOptions) {
   const app = express();
-  const http = createServer(app);
-  const io = new SocketServer(http, {
-    cors: { origin: webOrigin },
-    // CORS alone does not cover WebSocket upgrades, so check the origin here too.
-    allowRequest: (req, done) => done(null, !req.headers.origin || webOrigin.includes(req.headers.origin)),
-    maxHttpBufferSize: 10_000,
-  });
-  const game = new Game(
-    db,
-    ai,
-    {
-      room: (roomId, snapshot) => void io.to(`room:${roomId}`).emit('room', snapshot),
-      removed: (playerId) => {
-        io.to(`player:${playerId}`).emit('removed');
-        io.in(`player:${playerId}`).disconnectSockets();
-      },
-    },
-    timing,
-  );
+  const game = new Game(db, ai, timing, ttlDays);
 
   app.set('trust proxy', trustProxy);
   app.disable('x-powered-by');
@@ -89,9 +101,9 @@ export function buildServer({ db, ai, webOrigin, trustProxy = 0, timing, demo = 
       message: { error: 'Too many tries. Wait a minute and try again.' },
       ...options,
     });
-  const createLimit = limit({ limit: 20, windowMs: 10 * 60_000 });
+  const createLimit = limit({ limit: 20, windowMs: 10 * 60_000, store: new SharedStore(db, 'create') });
   // Only misses count, so a whole class on one network can join while code guessing is still blocked.
-  const guessLimit = limit({ limit: 30, skipSuccessfulRequests: true });
+  const guessLimit = limit({ limit: 30, skipSuccessfulRequests: true, store: new SharedStore(db, 'guess') });
   const joinLimit = limit({ limit: 300 });
   const badTokenLimit = limit({
     limit: 60,
@@ -99,7 +111,7 @@ export function buildServer({ db, ai, webOrigin, trustProxy = 0, timing, demo = 
     requestWasSuccessful: (_req, res) => res.statusCode !== 401,
   });
   const playerLimit = limit({
-    limit: 120,
+    limit: 200,
     keyGenerator: (req) =>
       req.headers.authorization
         ? createHash('sha256').update(req.headers.authorization).digest('base64')
@@ -135,9 +147,11 @@ export function buildServer({ db, ai, webOrigin, trustProxy = 0, timing, demo = 
   });
   const me = (res: Response) => res.locals.player as Player;
 
+  // Every player's screen asks for this about once a second. It also moves the game along when time is up.
   team.get('/state', async (_req, res) => {
-    const [room, attempts] = await Promise.all([game.snapshot(me(res).roomId), game.myAttempts(me(res))]);
-    res.json({ room, attempts, demo });
+    const room = await game.state(me(res).roomId);
+    const attempts = await game.myAttempts(me(res));
+    res.set('Cache-Control', 'no-store').json({ room, attempts, demo });
   });
   team.patch('/settings', async (req, res) => {
     await game.updateSettings(me(res), parse(settings, req.body));
@@ -180,28 +194,5 @@ export function buildServer({ db, ai, webOrigin, trustProxy = 0, timing, demo = 
     res.status(500).json({ error: 'Something went wrong on our side. Try again.' });
   });
 
-  io.use(async (socket, next) => {
-    try {
-      const auth = z.object({ code: codeSchema, token: z.string().length(43) }).parse(socket.handshake.auth);
-      socket.data.player = await game.authenticate(auth.code, auth.token);
-      next();
-    } catch (err) {
-      next(new Error(err instanceof GameError || err instanceof z.ZodError ? 'unauthorized' : 'unavailable'));
-    }
-  });
-  io.on('connection', (socket) => {
-    const player = socket.data.player as Player;
-    void socket.join([`room:${player.roomId}`, `player:${player.id}`]);
-    game.connected(player);
-    socket.on('disconnect', () => game.disconnected(player));
-  });
-
-  return {
-    http,
-    game,
-    async close() {
-      game.stop();
-      await io.close();
-    },
-  };
+  return app;
 }

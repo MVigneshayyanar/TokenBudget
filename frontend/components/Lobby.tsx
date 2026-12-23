@@ -100,6 +100,7 @@ function Settings({ room, act }: { room: Room; act: RoomActions['act'] }) {
       await act('POST', '/start');
     } catch (e) {
       setError(messageOf(e));
+    } finally {
       setBusy(false);
     }
   }

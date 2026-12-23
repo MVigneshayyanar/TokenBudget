@@ -25,10 +25,8 @@ test('only the current answer reaches clients, never the question, later rounds 
   const s = await setup();
   t.after(() => s.close());
   const owner = await s.create();
-  const live = await s.connect(owner);
   await s.startGame(owner);
-  await new Promise((r) => setTimeout(r, 150));
-  const sent = JSON.stringify(live.seen) + JSON.stringify((await s.as(owner)('GET', '/state')).body);
+  const sent = JSON.stringify((await s.as(owner)('GET', '/state')).body);
   assert.ok(sent.includes('Tokyo'));
   for (const secret of ['Japan', 'accepted', 'token_hash', owner.token, 'Jupiter']) {
     assert.ok(!sent.includes(secret), `leaked ${secret}`);
@@ -37,29 +35,24 @@ test('only the current answer reaches clients, never the question, later rounds 
   assert.notEqual(row!.token_hash, owner.token);
 });
 
-test('removed players lose their socket and their token', async (t) => {
+test('removed players lose access at once', async (t) => {
   const s = await setup();
   t.after(() => s.close());
   const owner = await s.create();
   const guest = await s.join(owner.code, 'Anitha');
-  const { socket } = await s.connect(guest);
-  const removed = new Promise((r) => socket.on('removed', () => r(true)));
-  const closed = new Promise((r) => socket.on('disconnect', () => r(true)));
+  assert.equal((await s.as(guest)('GET', '/state')).status, 200);
   assert.equal((await s.as(owner)('DELETE', `/players/${guest.playerId}`)).status, 200);
-  assert.ok(await removed);
-  assert.ok(await closed);
   assert.equal((await s.as(guest)('GET', '/state')).status, 401);
-  await assert.rejects(s.connect(guest), /unauthorized/);
+  assert.equal((await s.as(guest)('POST', '/attempts', { prompt: 'x' })).status, 401);
 });
 
-test('sockets need a valid token and an allowed origin', async (t) => {
+test('other websites cannot read the API from a browser', async (t) => {
   const s = await setup();
   t.after(() => s.close());
-  const owner = await s.create();
-  await assert.rejects(s.connect({ ...owner, token: 'x'.repeat(43) }), /unauthorized/);
-  await assert.rejects(s.connect(owner, 'https://evil.example'));
-  const res = await fetch(`${s.base}/api/health`, { headers: { origin: 'https://evil.example' } });
-  assert.equal(res.headers.get('access-control-allow-origin'), null);
+  const origin = async (value: string) =>
+    (await fetch(`${s.base}/api/health`, { headers: { origin: value } })).headers.get('access-control-allow-origin');
+  assert.equal(await origin('https://evil.example'), null);
+  assert.equal(await origin('http://localhost:3000'), 'http://localhost:3000');
 });
 
 test('bad input is refused', async (t) => {
@@ -81,11 +74,13 @@ test('bad input is refused', async (t) => {
   assert.equal(huge.status, 413);
 });
 
-test('guessing team codes is throttled', async (t) => {
+test('guessing team codes is throttled across copies of the server', async (t) => {
   const s = await setup();
-  t.after(() => s.close());
+  const other = await setup({ db: s.db });
+  t.after(async () => { await other.close(true); await s.close(); });
+  await s.db.query('delete from rate_limits');
   const statuses = [];
-  for (let i = 0; i < 32; i++) statuses.push((await s.call('GET', '/rooms/ZZZZZZ')).status);
+  for (let i = 0; i < 32; i++) statuses.push((await (i % 2 ? other : s).call('GET', '/rooms/ZZZZZZ')).status);
   assert.equal(statuses[0], 404);
   assert.equal(statuses.at(-1), 429);
 });

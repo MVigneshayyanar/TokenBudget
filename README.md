@@ -3,7 +3,7 @@
 A party game. Everyone sees the same answer and has to write a question that makes the AI reply with it, using the fewest tokens.
 
 - `frontend/`: Next.js 16, React 19
-- `backend/`: Node, Express, Socket.IO, Postgres, Gemini
+- `backend/`: Node, Express, Postgres, Gemini
 
 ## Run it
 
@@ -45,23 +45,26 @@ They live in `backend/src/rules.ts`.
 
 ## Put it online
 
-The two halves go to different hosts.
+Both halves go on Vercel, as two projects made from this one repository. Start with the backend.
 
-**Backend: Render, Railway or Fly.** It keeps round timers and live connections in memory, so it needs one process that stays running. Vercel stops functions after a time limit and may run several copies, which would break games part-way.
+**1. Backend project.** Set the root directory to `backend`. The other build settings come from `vercel.json`. Add these environment variables:
 
-| Setting | Value |
+| Name | Value |
 | --- | --- |
-| Root directory | `backend` |
-| Build command | `npm ci --include=dev && npm run build` |
-| Start command | `npm start` |
-| Health check path | `/api/health` |
-| Instances | exactly 1 |
+| `DATABASE_URL` | Neon's pooled connection string |
+| `GEMINI_API_KEY` | your key |
+| `AI_PROVIDER` | `gemini` |
+| `WEB_ORIGIN` | the frontend address, such as `https://your-site.vercel.app` |
 
-Set `DATABASE_URL`, `GEMINI_API_KEY`, `AI_PROVIDER=gemini`, `WEB_ORIGIN` (the frontend address) and `TRUST_PROXY=1`.
+Open `/api/health` on the backend address. It should say `"ok":true,"demo":false`.
 
-Then open `/api/health`. If `yourIp` is not your own public IP address, raise `TRUST_PROXY` by 1 until it is, and no further. Otherwise all players share one rate limit.
+**2. Frontend project.** Set the root directory to `frontend` and add `NEXT_PUBLIC_API_URL` with the backend address. Redeploy after changing it, because it is built into the site.
 
-**Frontend: Vercel.** Set the root directory to `frontend` and `NEXT_PUBLIC_API_URL` to the backend address. Redeploy after changing it, because it is built into the site.
+Both `vercel.json` files choose Singapore (`sin1`). If your database is in another region, change the backend's to match, or every request will be slow.
+
+## How it stays live without a permanent server
+
+Vercel starts and stops copies of the backend as needed, so nothing important is kept in memory. Deadlines are stored in Postgres. Each player's screen asks for the latest state about once a second, and whichever request first notices that time is up moves the room along under a row lock. The code is in `backend/src/game.ts`.
 
 Teams, names and prompts are deleted after `ROOM_TTL_DAYS` (7 by default).
 

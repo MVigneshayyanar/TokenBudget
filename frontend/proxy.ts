@@ -11,7 +11,7 @@ export function proxy(request: NextRequest) {
     `style-src 'self' 'unsafe-inline'`,
     `img-src 'self' blob: data:`,
     `font-src 'self'`,
-    `connect-src 'self' ${API_URL} ${API_URL.replace(/^http/, 'ws')}`,
+    `connect-src 'self' ${API_URL}`,
     `object-src 'none'`,
     `base-uri 'self'`,
     `form-action 'self'`,
