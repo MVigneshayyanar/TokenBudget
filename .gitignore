@@ -1,0 +1,5 @@
+# Secrets: only the .example files belong in git
+.env
+.env.*
+!.env.example
+node_modules
