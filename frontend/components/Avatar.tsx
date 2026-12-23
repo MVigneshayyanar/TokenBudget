@@ -35,6 +35,7 @@ const hats = [
   <g key="4"><path fill="#ff8fc4" d="M50 21 32 10v22ZM50 21l18-11v22Z" /><circle cx="50" cy="21" r="5" fill="#ff8fc4" /></g>,
   <g key="5"><path fill="none" strokeWidth="5" d="M18 55a32 37 0 0 1 64 0" /><rect x="10" y="48" width="13" height="21" rx="6" fill="#58bdfb" /><rect x="77" y="48" width="13" height="21" rx="6" fill="#58bdfb" /></g>,
   <g key="6"><path fill="#4ed69a" d="M50 5 68 32H32Z" /><circle cx="50" cy="6" r="4" fill="#fff" /></g>,
+  <g key="7"><path fill="#5c6080" d="M35 5h30v24H35Z" /><path fill="#ff6b81" d="M35 21h30v8H35Z" /><path strokeWidth="6" d="M24 31h52" /></g>,
 ];
 
 export const FEATURES = [
@@ -42,7 +43,7 @@ export const FEATURES = [
   { key: 'color', label: 'Colour', options: ['Violet', 'Green', 'Yellow', 'Coral', 'Blue', 'Pink', 'Lime', 'Grey'] },
   { key: 'eyes', label: 'Eyes', options: ['Dots', 'Wide', 'Happy', 'Wink', 'Glasses', 'One eye'] },
   { key: 'mouth', label: 'Mouth', options: ['Smile', 'Grin', 'Straight', 'Surprised', 'Tongue', 'Smirk'] },
-  { key: 'hat', label: 'Hat', options: ['None', 'Crown', 'Antenna', 'Cap', 'Bow', 'Headphones', 'Party hat'] },
+  { key: 'hat', label: 'Hat', options: ['None', 'Crown', 'Antenna', 'Cap', 'Bow', 'Headphones', 'Party hat', 'Top hat'] },
 ] as const satisfies readonly { key: keyof AvatarConfig; label: string; options: readonly string[] }[];
 
 export const PRESETS: AvatarConfig[] = [

@@ -37,6 +37,8 @@ export interface Room {
   gameNo: number;
   currentRound: number;
   ownerId: string | null;
+  /** The owner, when running the game on screen instead of playing. Never listed in players. */
+  presenter: Pick<PlayerState, 'id' | 'name' | 'avatar' | 'online'> | null;
   error: string | null;
   nextAt: number | null;
   players: PlayerState[];

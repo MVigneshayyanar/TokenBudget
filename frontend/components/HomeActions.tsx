@@ -32,15 +32,21 @@ export function HomeActions() {
 
   return (
     <div className="start">
-      <Link href="/create" className="btn primary big">Create a team</Link>
-      <form onSubmit={join} className="join" noValidate>
-        <label htmlFor="code">Or join with a team code</label>
-        <div className="row">
+      <section className="panel choice">
+        <h2>Start a team</h2>
+        <p className="hint">You get a code to share.</p>
+        <Link href="/create" className="btn primary">Create a team</Link>
+      </section>
+      <form onSubmit={join} className="panel choice" noValidate>
+        <h2>Join a team</h2>
+        <label htmlFor="code" id="code-note" className={error ? 'error' : 'hint'} role={error ? 'alert' : undefined}>
+          {error ?? 'Enter the 6-character code.'}
+        </label>
+        <div className="combo">
           <input id="code" className="code-input" value={code} onChange={(e) => { setCode(tidyCode(e.target.value)); setError(null); }}
-            autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-invalid={!!error} aria-describedby={error ? 'code-error' : undefined} />
+            autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="ABC234" aria-invalid={!!error} />
           <button className="btn" disabled={busy}>{busy ? 'Checking' : 'Join team'}</button>
         </div>
-        {error && <p id="code-error" className="error" role="alert">{error}</p>}
       </form>
       {last && <Link className="rejoin" href={`/room/${last}`}>Go back to team {last}</Link>}
     </div>

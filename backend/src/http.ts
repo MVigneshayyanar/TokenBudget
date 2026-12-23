@@ -29,12 +29,13 @@ const cleanText = (max: number) =>
     .pipe(z.string().max(max).regex(/[\p{L}\p{N}\p{S}\p{P}]/u, 'cannot be empty'));
 
 const option = (count: number) => z.number().int().min(0).max(count - 1);
-const avatar = z.strictObject({ shape: option(6), color: option(8), eyes: option(6), mouth: option(6), hat: option(7) });
+const avatar = z.strictObject({ shape: option(6), color: option(8), eyes: option(6), mouth: option(6), hat: option(8) });
 const profile = z.strictObject({ name: cleanText(LIMITS.nameChars), avatar });
 const settings = z.strictObject({
   category: cleanText(LIMITS.categoryChars).optional(),
   rounds: z.number().int().min(LIMITS.minRounds).max(LIMITS.maxRounds).optional(),
   roundSeconds: z.number().int().min(LIMITS.minSeconds).max(LIMITS.maxSeconds).multipleOf(30).optional(),
+  presenting: z.boolean().optional(),
 });
 const attempt = z.strictObject({ prompt: cleanText(LIMITS.promptChars) });
 const codeSchema = z.string().trim().toUpperCase().regex(/^[A-Z2-9]{6}$/);

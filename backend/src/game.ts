@@ -28,6 +28,8 @@ export interface Settings {
   category?: string;
   rounds?: number;
   roundSeconds?: number;
+  /** True when the owner runs the game on screen instead of playing. */
+  presenting?: boolean;
 }
 export interface Timing {
   revealMs: number;
@@ -53,7 +55,9 @@ const ROUND_OVER = `(r.ends_at <= now() or (
   exists (select 1 from attempts a where a.round_id = r.id)
   and not exists (
     select 1 from players p
-    where p.room_id = r.room_id and p.removed_at is null and p.last_seen_at > now() - make_interval(secs => $2)
+    where p.room_id = r.room_id and p.removed_at is null
+      and p.id is distinct from (select presenter_id from rooms where id = r.room_id)
+      and p.last_seen_at > now() - make_interval(secs => $2)
       and not exists (select 1 from attempts a where a.round_id = r.id and a.player_id = p.id and a.solved)
       and (select count(*) from attempts a where a.round_id = r.id and a.player_id = p.id) < ${LIMITS.attemptsPerRound}
   )))`;
@@ -69,7 +73,7 @@ export class Game {
   constructor(
     private db: Db,
     private ai: Ai,
-    private timing: Timing = { revealMs: 20_000, presenceMs: 15_000 },
+    private timing: Timing = { revealMs: 5_000, presenceMs: 15_000 },
     private ttlDays = 7,
   ) {}
 
@@ -150,9 +154,10 @@ export class Game {
   async updateSettings(player: Player, s: Settings) {
     const rows = await this.db.query(
       `update rooms set category = coalesce($3, category), rounds = coalesce($4, rounds),
-         round_seconds = coalesce($5, round_seconds), error = null
+         round_seconds = coalesce($5, round_seconds), error = null,
+         presenter_id = case when $6::boolean is null then presenter_id when $6 then owner_id end
        where id = $1 and owner_id = $2 and status = 'lobby' returning id`,
-      [player.roomId, player.id, s.category ?? null, s.rounds ?? null, s.roundSeconds ?? null],
+      [player.roomId, player.id, s.category ?? null, s.rounds ?? null, s.roundSeconds ?? null, s.presenting ?? null],
     );
     if (!rows.length) await this.explain(player, 'Settings are locked while a game is running.');
     this.changed(player.roomId);
@@ -160,6 +165,12 @@ export class Game {
 
   /** Resolves once the first round has begun, or the room is back in the lobby with an error. */
   async start(player: Player) {
+    const [alone] = await this.db.query(
+      `select 1 as yes from rooms m where m.id = $1 and m.owner_id = $2 and m.presenter_id is not null and m.status = 'lobby'
+         and not exists (select 1 from players p where p.room_id = m.id and p.removed_at is null and p.id <> m.presenter_id)`,
+      [player.roomId, player.id],
+    );
+    if (alone) throw new GameError(409, 'You need at least one player to present.');
     const [room] = await this.db.query(
       `update rooms set status = 'generating', generating_at = now(), error = null
        where id = $1 and owner_id = $2 and status = 'lobby' and category <> ''
@@ -240,7 +251,8 @@ export class Game {
       await q.query(
         `update rooms set owner_id = (
            select id from players where room_id = $1 and removed_at is null
-           order by last_seen_at > now() - make_interval(secs => $3) desc, joined_at, id limit 1)
+           order by last_seen_at > now() - make_interval(secs => $3) desc, joined_at, id limit 1),
+           presenter_id = null -- The new owner may be in the middle of playing.
          where id = $1 and owner_id = $2`,
         [player.roomId, player.id, this.presence],
       );
@@ -293,12 +305,13 @@ export class Game {
   private reserve(player: Player, prompt: string): Promise<{ id: string; accepted: string[] }> {
     return this.db.tx(async (q) => {
       const [round] = await q.query(
-        `select r.id, r.accepted from rooms m
+        `select r.id, r.accepted, m.presenter_id from rooms m
          join rounds r on r.room_id = m.id and r.game_no = m.game_no and r.number = m.current_round
          where m.id = $1 and m.status = 'playing' and r.ends_at > now() for share of m`,
         [player.roomId],
       );
       if (!round) throw new GameError(409, 'This round is over.');
+      if (round.presenter_id === player.id) throw new GameError(403, 'You are presenting this game, so you cannot ask questions.');
       if (givesAnswer(prompt, round.accepted)) {
         throw new GameError(422, 'Your question gives the answer away. Ask for it another way. Nothing was charged.');
       }
@@ -454,6 +467,7 @@ export class Game {
       ),
     ]);
     const open = rounds.find((r) => !r.closed_at);
+    const presenter = players.find((p) => p.id === room.presenter_id);
     return {
       builtAt,
       now: room.now_ms,
@@ -465,10 +479,12 @@ export class Game {
       gameNo: room.game_no,
       currentRound: room.current_round,
       ownerId: room.owner_id,
+      // Runs the game without playing, so never appears among the ranked players.
+      presenter: presenter ? { id: presenter.id, name: presenter.name, avatar: presenter.avatar, online: presenter.online } : null,
       error: room.error,
       nextAt: room.next_at ? new Date(room.next_at).getTime() : null,
       players: rank(
-        players.map((p) => ({
+        players.filter((p) => p !== presenter).map((p) => ({
           id: p.id,
           name: p.name,
           avatar: p.avatar,

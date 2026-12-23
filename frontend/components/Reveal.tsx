@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import { messageOf } from '@/lib/api';
-import { plural } from '@/lib/tokens';
+import { pieces, plural } from '@/lib/tokens';
 import type { Room } from '@/lib/types';
 import type { RoomActions } from '@/lib/useRoom';
 import { Chips } from './Chips';
+import { RoundBar } from './Round';
 import { Standings } from './Standings';
 import { useCountdown } from './useCountdown';
 
@@ -17,36 +18,39 @@ export function Reveal({ room, me, clockOffset, act }: { room: Room; me: string 
   const last = room.currentRound >= room.rounds;
   if (!past) return null;
   return (
-    <div className="play">
-      <section className="round">
-        <header className="round-bar">
-          <p>Round {past.number} of {room.rounds}<span>{room.category}</span></p>
-          <p className="next-in">{last ? 'Final table' : 'Next round'} in {left}s</p>
-        </header>
-        <h1 className="target after">{past.answer}</h1>
+    <div className="duo play" style={{ '--rows': room.players.length } as React.CSSProperties}>
+      <section className="panel round">
+        <RoundBar left={`Round ${past.number} of ${room.rounds}`} category={room.category}>
+          <span className="next-in">{last ? 'Results' : 'Next'} in {left}s</span>
+        </RoundBar>
+        <div className="target-zone">
+          <p className="hint">The answer was</p>
+          <h1 className={`target${past.answer.length > 16 ? ' long' : ''}`}>{past.answer}</h1>
+        </div>
         {past.best ? (
           <div className="best">
-            <p>Shortest winning question, by {past.best.name}</p>
-            <Chips text={past.best.prompt} />
-            <b className="cost">{plural(past.best.tokens, 'token')}</b>
+            <p className="hint">Shortest winning question, by {past.best.name}</p>
+            <div>{pieces(past.best.prompt).length > 8 ? <p className="best-long">{past.best.prompt}</p> : <Chips text={past.best.prompt} />}<b>{plural(past.best.tokens, 'token')}</b></div>
           </div>
         ) : <p className="notice">Nobody solved this one.</p>}
-        <p className="system-question"><span>The system’s question</span>{past.question}</p>
-        {mine && (
-          <p className="mine">
-            {mine.solved ? `You solved it for ${plural(mine.tokens, 'token')}.`
+        <div className="system-question">
+          <span className="hint">The system asked: </span>
+          {past.question}
+        </div>
+        <div className="submit">
+          <p className={error ? 'error' : mine?.solved ? 'good-text' : 'hint'} role={error ? 'alert' : undefined}>
+            {error ?? (!mine ? '' : mine.solved ? `You solved it for ${plural(mine.tokens, 'token')}.`
               : mine.attempts ? `You spent ${plural(mine.tokens, 'token')} and didn’t solve it.`
-              : 'You didn’t ask anything this round.'}
+              : 'You didn’t ask anything this round.')}
           </p>
-        )}
-        {me === room.ownerId && (
-          <button className="btn primary" onClick={() => act('POST', '/next').catch((e) => setError(messageOf(e)))}>
-            {last ? 'Show final table' : 'Start next round'}
-          </button>
-        )}
-        {error && <p className="error" role="alert">{error}</p>}
+          {me === room.ownerId && (
+            <button className="btn primary" onClick={() => act('POST', '/next').catch((e) => setError(messageOf(e)))}>
+              {last ? 'Show final table' : 'Start next round'}
+            </button>
+          )}
+        </div>
       </section>
-      <aside><Standings room={room} me={me} title="Live points" /></aside>
+      <Standings room={room} me={me} title="Live points" />
     </div>
   );
 }

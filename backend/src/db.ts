@@ -10,7 +10,7 @@ export interface Db extends Queryable {
   close(): Promise<void>;
 }
 
-/** Safe to run again. The probe in openPg looks for the last table, so add new tables after it and update the probe. */
+/** Safe to run again. The probe in openPg looks for the last change, so add new ones after it and update the probe. */
 const SCHEMA = `
 create table if not exists rooms (
   id uuid primary key default gen_random_uuid(),
@@ -76,6 +76,7 @@ create table if not exists rate_limits (
   hits int not null,
   resets_at timestamptz not null
 );
+alter table rooms add column if not exists presenter_id uuid;
 `;
 
 export async function openDb(url: string): Promise<Db> {
@@ -105,7 +106,9 @@ async function openPg(url: string): Promise<Db> {
   attachDatabasePool(pool); // Closes idle connections before Vercel pauses the function. Does nothing elsewhere.
   // Neon closes idle connections; without a listener that would crash the process.
   pool.on('error', (err) => console.error('Postgres idle connection error:', err.message));
-  const { rows } = await pool.query(`select to_regclass('rate_limits') is not null as ready`);
+  const { rows } = await pool.query(
+    `select exists (select 1 from pg_attribute where attrelid = to_regclass('rooms') and attname = 'presenter_id') as ready`,
+  );
   // One multi-statement query is one transaction, and the lock stops two cold starts from racing.
   if (!rows[0].ready) await pool.query(`select pg_advisory_xact_lock(721104); ${SCHEMA}`);
   return {

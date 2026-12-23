@@ -13,3 +13,8 @@ export function pieces(text: string): string[] {
   return out;
 }
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export const names = (list: string[]) => new Intl.ListFormat('en', { type: 'conjunction' }).format(list);
+
+const ending = new Intl.PluralRules('en', { type: 'ordinal' });
+export const ordinal = (n: number) => `${n}${{ zero: 'th', one: 'st', two: 'nd', few: 'rd', many: 'th', other: 'th' }[ending.select(n)]}`;

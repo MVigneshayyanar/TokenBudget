@@ -16,11 +16,12 @@ export function EnterTeam({ code }: { code?: string }) {
   }
   return (
     <div className="shell">
-      <header><Logo /></header>
-      <main className="enter">
-        <h1>{code ? `Join team ${code}` : 'Create your team'}</h1>
-        <p className="lede">{code ? 'Choose how the others will see you.' : 'Choose how the others will see you. You get a code to share next.'}</p>
-        <ProfileForm action={code ? 'Join team' : 'Create team'} busyLabel={code ? 'Joining' : 'Creating'} onSubmit={enter} />
+      <header className="bar solo"><Logo /></header>
+      <main>
+        <div className="enter">
+          <h1>{code ? `Join team ${code}` : 'Create your team'}</h1>
+          <ProfileForm action={code ? 'Join team' : 'Create team'} busyLabel={code ? 'Joining' : 'Creating'} onSubmit={enter} />
+        </div>
       </main>
     </div>
   );

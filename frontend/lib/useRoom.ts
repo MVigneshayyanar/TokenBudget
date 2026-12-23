@@ -15,6 +15,8 @@ const ACTIVE_MS = 1200;
 const IDLE_MS = 3000;
 /** Must stay well under the server's 15 second presence window. */
 const HIDDEN_MS = 5000;
+/** When a deadline has passed but the server has not moved on yet. */
+const DUE_MS = 500;
 
 /** How long to wait before asking again. Deadlines are met on the dot rather than up to a second late. */
 function nextDelay(room: Room | undefined) {
@@ -22,8 +24,9 @@ function nextDelay(room: Room | undefined) {
   if (!room) return IDLE_MS;
   const usual = room.status === 'finished' ? IDLE_MS : ACTIVE_MS;
   const deadline = room.round?.endsAt ?? room.nextAt;
-  const left = deadline === null ? 0 : deadline - room.now + 100;
-  return left > 100 && left < usual ? left : usual;
+  if (deadline === null) return usual;
+  const left = deadline - room.now + 100;
+  return left <= 100 ? DUE_MS : Math.min(left, usual);
 }
 
 /** Live view of one team: loads it, keeps checking for changes, and sends this player's actions. */

@@ -9,7 +9,8 @@ export const metadata: Metadata = {
   title: { default: 'Token Budget', template: '%s | Token Budget' },
   description: 'A party game: you see the answer, and the shortest question that gets it from the AI wins.',
 };
-export const viewport: Viewport = { themeColor: '#f3f4fa' };
+// resizes-content keeps the question box above the on-screen keyboard.
+export const viewport: Viewport = { themeColor: '#f3f4fa', interactiveWidget: 'resizes-content' };
 
 // The security policy uses a fresh nonce per request, so pages cannot be prebuilt.
 export const dynamic = 'force-dynamic';

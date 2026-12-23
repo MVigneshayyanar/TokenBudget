@@ -42,55 +42,58 @@ export function ProfileForm({ action, busyLabel, onSubmit }: {
   }
 
   return (
-    <form onSubmit={submit} className="profile" noValidate>
-      <div className="profile-stage">
-        <Avatar avatar={avatar} size={168} />
-        <button type="button" className="btn quiet small" onClick={() => setAvatar(randomAvatar())}>Surprise me</button>
-      </div>
-
-      <div className="profile-fields">
+    <form onSubmit={submit} className="panel profile" noValidate>
+      <div className="look">
+        <div className="look-stage"><Avatar avatar={avatar} size={200} /></div>
         <div className="field">
           <label htmlFor="name">Your name</label>
-          <input id="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={LIMITS.nameChars}
-            autoComplete="nickname" aria-invalid={!!error} aria-describedby={error ? 'profile-error' : undefined} />
+          <input id="name" value={name} onChange={(e) => { setName(e.target.value); setError(null); }} maxLength={LIMITS.nameChars}
+            autoComplete="nickname" aria-invalid={!!error} aria-describedby="profile-note" />
         </div>
+      </div>
 
+      <div className="pick">
         <fieldset>
           <legend>Pick a character</legend>
-          <div className="options">
+          <div className="options presets">
             {PRESETS.map((preset, i) => (
               <label key={i} className="option">
                 <input type="radio" name="preset" className="sr-only" checked={same(preset, avatar)} onChange={() => setAvatar(preset)} />
-                <Avatar avatar={preset} size={48} />
+                <Avatar avatar={preset} />
                 <span className="sr-only">Character {i + 1}</span>
               </label>
             ))}
           </div>
         </fieldset>
-
         <fieldset>
-          <legend>Or change the details</legend>
+          <legend>Or build your own</legend>
           <div className="tabs">
             {FEATURES.map((f) => (
               <button key={f.key} type="button" aria-pressed={f === feature} onClick={() => setFeature(f)}>{f.label}</button>
             ))}
           </div>
-          <div className="options">
+          {/* Always two full rows, so switching tabs never moves the page. */}
+          <div className="options details" style={{ gridTemplateColumns: `repeat(${feature.options.length / 2}, minmax(0, 1fr))` }}>
             {feature.options.map((label, i) => (
               <label key={`${feature.key}-${i}`} className="option" title={label}>
                 <input type="radio" name="detail" className="sr-only" checked={avatar[feature.key] === i}
                   onChange={() => setAvatar({ ...avatar, [feature.key]: i })} />
                 {feature.key === 'color'
                   ? <span className="swatch" style={{ background: COLORS[i] }} />
-                  : <Avatar avatar={{ ...avatar, [feature.key]: i }} size={48} />}
+                  : <Avatar avatar={{ ...avatar, [feature.key]: i }} />}
                 <span className="sr-only">{label}</span>
               </label>
             ))}
           </div>
         </fieldset>
+      </div>
 
-        {error && <p id="profile-error" className="error" role="alert">{error}</p>}
-        <button className="btn primary" disabled={busy}>{busy ? busyLabel : action}</button>
+      <div className="submit">
+        <p id="profile-note" className={error ? 'error' : 'hint'} role={error ? 'alert' : undefined}>{error ?? 'This is how your team sees you.'}</p>
+        <div className="pair">
+          <button type="button" className="btn" onClick={() => setAvatar(randomAvatar())}>Surprise me</button>
+          <button className="btn primary" disabled={busy}>{busy ? busyLabel : action}</button>
+        </div>
       </div>
     </form>
   );

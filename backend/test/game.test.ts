@@ -182,3 +182,47 @@ test('work abandoned by a crashed function does not freeze the game', async (t) 
   const room = await s.until(owner, (r) => r.status === 'lobby');
   assert.match(room.error, /too long/);
 });
+
+test('an owner who presents is not ranked, cannot ask, and does not hold a round open', async (t) => {
+  const s = await setup();
+  t.after(() => s.close());
+  const owner = await s.create();
+  await s.as(owner)('PATCH', '/settings', { category: 'General', rounds: 3, roundSeconds: 60, presenting: true });
+  const alone = await s.as(owner)('POST', '/start');
+  assert.equal(alone.status, 409);
+  assert.match(alone.body.error, /at least one player/);
+
+  const guest = await s.join(owner.code, 'Anitha');
+  assert.equal((await s.as(guest)('PATCH', '/settings', { presenting: true })).status, 403);
+  let room = await s.startGame(owner);
+  assert.equal(room.presenter.name, 'Vijay');
+  assert.deepEqual(room.players.map((p: any) => p.name), ['Anitha']);
+  assert.equal((await s.as(owner)('POST', '/attempts', { prompt: 'japan' })).status, 403);
+
+  // The only player solves it, so the round closes even though the presenter is online and has not asked anything.
+  await s.as(guest)('POST', '/attempts', { prompt: 'japan' });
+  room = await s.until(owner, (r) => r.status === 'reveal');
+  assert.equal(room.history[0].best.name, 'Anitha');
+  assert.equal((await s.as(owner)('PATCH', '/settings', { presenting: false })).status, 409);
+
+  // Ownership passes to a player, who has to be able to carry on playing.
+  await s.as(owner)('POST', '/leave');
+  room = await s.until(guest, () => true);
+  assert.deepEqual([room.ownerId, room.presenter, room.players.length], [guest.playerId, null, 1]);
+  await s.as(guest)('POST', '/next');
+  await s.until(guest, (r) => r.status === 'playing');
+  assert.equal((await s.as(guest)('POST', '/attempts', { prompt: 'biggest planet' })).status, 201);
+});
+
+test('presenting can be switched off again in the lobby', async (t) => {
+  const s = await setup();
+  t.after(() => s.close());
+  const owner = await s.create();
+  await s.as(owner)('PATCH', '/settings', { presenting: true });
+  await s.as(owner)('PATCH', '/settings', { rounds: 4 });
+  let { room } = (await s.as(owner)('GET', '/state')).body;
+  assert.deepEqual([room.presenter.id, room.players.length, room.rounds], [owner.playerId, 0, 4]);
+  await s.as(owner)('PATCH', '/settings', { presenting: false });
+  ({ room } = (await s.as(owner)('GET', '/state')).body);
+  assert.deepEqual([room.presenter, room.players.length], [null, 1]);
+});
