@@ -106,9 +106,10 @@ export function buildServer({ db, ai, webOrigin, trustProxy = 0, timing, demo = 
         : ipKeyGenerator(req.ip ?? ''),
   });
 
-  app.get('/api/health', async (_req, res) => {
-    await db.query('select 1');
-    res.json({ ok: true, demo });
+  // No database query here: hosts poll this constantly, which would stop Neon from ever sleeping.
+  // The caller's own address shows whether TRUST_PROXY is right for this host.
+  app.get('/api/health', (req, res) => {
+    res.json({ ok: true, demo, yourIp: req.ip });
   });
 
   app.post('/api/rooms', createLimit, async (req, res) => {
