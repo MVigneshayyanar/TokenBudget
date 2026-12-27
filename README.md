@@ -2,6 +2,8 @@
 
 A party game. Everyone sees the same answer and has to write a question that makes the AI reply with it, using the fewest tokens.
 
+**[Play it here](https://tokenbudget.reversun.com)**. It is free, with no app and no sign-up. New to it? Read [how to play](https://tokenbudget.reversun.com/how-to-play).
+
 - `frontend/`: Next.js 16, React 19
 - `backend/`: Node, Express, Postgres, Gemini
 
