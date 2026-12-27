@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { QuietLink as Link } from './QuietLink';
 
 export function Logo({ link = true }: { link?: boolean }) {
   const mark = (

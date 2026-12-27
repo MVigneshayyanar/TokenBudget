@@ -1,14 +1,28 @@
+/** Letters per token, measured with Gemini on the same text in 26 languages. Other scripts come to about 4. */
+const SIZES: [RegExp, number][] = [
+  [/^[\x00-\x7f]+$/, 7],
+  [/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Telugu}\p{sc=Kannada}\p{sc=Gujarati}\p{sc=Gurmukhi}]/u, 2],
+  [/[\p{sc=Arabic}\p{sc=Thai}\p{sc=Malayalam}]/u, 3],
+];
+
 /**
- * Rough split of text into token-sized pieces, for the live preview only.
+ * Rough split of text into token-sized pieces, for live previews only.
  * Gemini's own count is what goes on the scoreboard.
  */
 export function pieces(text: string): string[] {
   const out: string[] = [];
-  for (const word of text.match(/[\p{L}\p{M}]+|\p{N}|[^\s\p{L}\p{M}\p{N}]/gu) ?? []) {
-    const size = /^[\x00-\x7f]+$/.test(word) ? 7 : 4;
+  for (const word of text.match(/[\p{L}\p{M}]+|\p{N}|([^\s\p{L}\p{M}\p{N}])\1*/gu) ?? []) {
+    const size = SIZES.find(([script]) => script.test(word))?.[1] ?? 4;
     const chars = [...word];
-    if (chars.length <= size + 2) out.push(word);
-    else for (let i = 0; i < chars.length; i += size) out.push(chars.slice(i, i + size).join(''));
+    if (!/\p{L}/u.test(word) || chars.length <= size + Math.min(2, size - 2)) {
+      out.push(word);
+      continue;
+    }
+    for (let from = 0, to; from < chars.length; from = to) {
+      to = from + size;
+      while (/\p{M}/u.test(chars[to] ?? '')) to++; // A vowel sign stays with its letter.
+      out.push(chars.slice(from, to).join(''));
+    }
   }
   return out;
 }

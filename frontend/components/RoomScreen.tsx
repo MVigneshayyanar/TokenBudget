@@ -8,9 +8,11 @@ import { ConfirmButton } from './ConfirmButton';
 import { Finished } from './Finished';
 import { Loading } from './Loading';
 import { Lobby } from './Lobby';
+import { Lock } from './Lock';
 import { Logo } from './Logo';
 import { Reveal } from './Reveal';
 import { Round } from './Round';
+import { SoloFinished } from './Solo';
 import { Stage } from './Stage';
 
 export function RoomScreen({ code }: { code: string }) {
@@ -30,8 +32,15 @@ export function RoomScreen({ code }: { code: string }) {
         {state && !ended && (
           <div className="bar-end">
             {state.demo && <span className="demo-tag" title="Built-in answers, not Gemini">Demo AI</span>}
-            {state.room.status !== 'lobby' && <span className="team-code"><span>Team </span>{code}</span>}
-            {state.room.status === 'playing' && me === state.room.ownerId && (
+            {state.room.status === 'lobby' && (me === state.room.ownerId ? (
+              <button type="button" className="btn quiet privacy-btn" title={state.room.isPublic ? 'Anyone can join from the home page. Press to lock.' : 'Only people with the code can join. Press to unlock.'}
+                onClick={() => void act('PATCH', '/settings', { isPublic: !state.room.isPublic }).catch(() => {})}>
+                <Lock open={state.room.isPublic} /> {state.room.isPublic ? 'Public' : 'Private'}
+              </button>
+            ) : <span className="team-code privacy-btn"><Lock open={state.room.isPublic} /> {state.room.isPublic ? 'Public' : 'Private'}</span>)}
+            {state.room.solo && <span className="team-code">Solo</span>}
+            {!state.room.solo && state.room.status !== 'lobby' && <span className="team-code"><span>Team </span>{code}</span>}
+            {state.room.status === 'playing' && !state.room.solo && me === state.room.ownerId && (
               <ConfirmButton label="End round" confirm="End for all?" onConfirm={() => void act('POST', '/end-round').catch(() => {})} />
             )}
             {state.room.status === 'reveal' && presenting && (
@@ -39,7 +48,9 @@ export function RoomScreen({ code }: { code: string }) {
                 {state.room.currentRound >= state.room.rounds ? 'Results' : 'Next round'}
               </button>
             )}
-            <ConfirmButton label="Leave" confirm="Leave team?" onConfirm={() => void leave().then(() => router.replace('/'))} />
+            {/* Leaving a solo game would lose the only one of the day, so this just goes home. */}
+            {state.room.solo ? <Link className="btn quiet" href="/">Home</Link>
+              : <ConfirmButton label="Leave" confirm="Leave team?" onConfirm={() => void leave().then(() => router.replace('/'))} />}
           </div>
         )}
       </header>
@@ -77,7 +88,7 @@ export function RoomScreen({ code }: { code: string }) {
       case 'reveal':
         return <Reveal room={room} me={me} clockOffset={clockOffset} act={act} />;
       case 'finished':
-        return <Finished room={room} me={me} act={act} />;
+        return room.solo ? <SoloFinished room={room} /> : <Finished room={room} me={me} act={act} />;
     }
   }
 }

@@ -50,7 +50,7 @@ export function Face({ player, size, move }: { player: PlayerState; size: number
 }
 
 /** Counts from the old number to the new one. */
-export function Count({ value }: { value: number }) {
+export function Count({ value, grouped }: { value: number; grouped?: boolean }) {
   const [shown, setShown] = useState(value);
   const current = useRef(value);
   useEffect(() => {
@@ -66,5 +66,5 @@ export function Count({ value }: { value: number }) {
     });
     return () => cancelAnimationFrame(frame);
   }, [value]);
-  return <>{shown}</>;
+  return <>{grouped ? shown.toLocaleString('en') : shown}</>;
 }

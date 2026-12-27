@@ -14,6 +14,8 @@ const schema = z
       .transform((v) => v.split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean)),
     // Vercel puts exactly one proxy in front of the app.
     TRUST_PROXY: z.coerce.number().int().min(0).default(process.env.VERCEL ? 1 : 0),
+    // Added to the real number of players on the home page. 0 shows only real players.
+    LIVE_COUNT_BASE: z.coerce.number().int().min(0).default(1248),
     ROOM_TTL_DAYS: z.coerce.number().positive().default(7),
   })
   .refine((c) => c.AI_PROVIDER === 'mock' || c.GEMINI_API_KEY, {

@@ -1,7 +1,7 @@
-import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
 import { AiError, type Ai } from './ai.js';
 import type { Db, Queryable, Row } from './db.js';
-import { givesAnswer, judge, LIMITS, rank } from './rules.js';
+import { givesAnswer, judge, LIMITS, rank, SOLO, type Task } from './rules.js';
 
 export class GameError extends Error {
   constructor(
@@ -30,6 +30,8 @@ export interface Settings {
   roundSeconds?: number;
   /** True when the owner runs the game on screen instead of playing. */
   presenting?: boolean;
+  /** Public teams are listed on the home page. Private ones need the code. */
+  isPublic?: boolean;
 }
 export interface Timing {
   revealMs: number;
@@ -37,17 +39,26 @@ export interface Timing {
   presenceMs: number;
   /** Overrides the round length. Tests only. */
   roundMs?: number;
+  /** Overrides the date of the solo game, as YYYY-MM-DD. Tests only. */
+  today?: () => string;
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 /** After this long, assume the function running a prompt died, so it cannot hold a round open. */
 const PENDING_SECONDS = 90;
 const GENERATING_SECONDS = 150;
+/** An owner away this long loses the team to someone who is here. Long enough to switch apps and share the link. */
+const OWNER_AWAY_SECONDS = 120;
+/** How long one count of live players is reused, so a busy home page costs almost no queries. */
+const LIVE_CACHE_MS = 5000;
 /** Players polling the same room within this window share one set of queries. */
 const CACHE_MS = 300;
 
 const newCode = () => Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: SOLO.timeZone }).format(new Date());
+/** Teams made before names existed go by their code. */
+const teamName = (room: Row): string => room.team_name ?? `Team ${room.code}`;
 const isUniqueViolation = (err: unknown) => (err as { code?: string }).code === '23505';
 
 /** SQL for "the round in r is over": time is up, or everyone present has solved it or run out of tries. $2 is presence seconds. */
@@ -62,6 +73,13 @@ const ROUND_OVER = `(r.ends_at <= now() or (
       and (select count(*) from attempts a where a.round_id = r.id and a.player_id = p.id) < ${LIMITS.attemptsPerRound}
   )))`;
 
+/** SQL for "the owner of m has gone, and someone else is here to take over". $2 is presence seconds. */
+const OWNER_GONE = `(
+  not exists (select 1 from players o where o.id = m.owner_id and o.removed_at is null
+    and o.last_seen_at > now() - interval '${OWNER_AWAY_SECONDS} seconds')
+  and exists (select 1 from players p where p.room_id = m.id and p.removed_at is null
+    and p.last_seen_at > now() - make_interval(secs => $2)))`;
+
 /**
  * Runs every room with no timers and nothing important in memory, so any number of short-lived
  * copies can serve the same game. Deadlines live in Postgres, and whichever request first notices
@@ -69,6 +87,7 @@ const ROUND_OVER = `(r.ends_at <= now() or (
  */
 export class Game {
   private cache = new Map<string, { at: number; snapshot: Promise<Row> }>();
+  private live?: { at: number; now: Promise<{ players: number; rooms: Row[] }> };
 
   constructor(
     private db: Db,
@@ -79,13 +98,13 @@ export class Game {
 
   // ---------- joining ----------
 
-  async createRoom(name: string, avatar: Avatar) {
+  async createRoom(name: string, avatar: Avatar, { isPublic = false, teamName = `${name}’s team` } = {}) {
     await this.purge();
     for (let tries = 0; tries < 5; tries++) {
       const code = newCode();
       try {
         return await this.db.tx(async (q) => {
-          const [room] = await q.query('insert into rooms (code) values ($1) returning id', [code]);
+          const [room] = await q.query('insert into rooms (code, is_public, team_name) values ($1, $2, $3) returning id', [code, isPublic, teamName]);
           const joined = await this.insertPlayer(q, room!.id, name, avatar);
           await q.query('update rooms set owner_id = $2 where id = $1', [room!.id, joined.playerId]);
           return { code, ...joined };
@@ -97,6 +116,65 @@ export class Game {
     throw new GameError(503, 'Could not create a team. Try again.');
   }
 
+  /**
+   * Opens today's solo game for this device. The seat's token comes from the device's secret and the date,
+   * and tokens are unique, so a second call finds the same game, finished or not, instead of a new one.
+   */
+  async playSolo(name: string, avatar: Avatar, device: string) {
+    const day = (this.timing.today ?? today)();
+    const token = createHmac('sha256', device).update(day).digest('base64url');
+    const find = async () => {
+      const [seat] = await this.db.query(
+        'select r.code, p.id from players p join rooms r on r.id = p.room_id where p.token_hash = $1',
+        [hashToken(token)],
+      );
+      return seat && { code: seat.code as string, playerId: seat.id as string, token };
+    };
+    const existing = await find();
+    if (existing) return existing;
+    await this.purge();
+    // Prepared before the seat exists, so an AI failure does not use up anyone's day.
+    const tasks = await this.dailyTasks(day);
+    for (let tries = 0; tries < 5; tries++) {
+      const code = newCode();
+      try {
+        return await this.db.tx(async (q) => {
+          const [room] = await q.query(
+            'insert into rooms (code, category, rounds, round_seconds, solo_day) values ($1, $2, $3, $4, $5) returning id, game_no',
+            [code, SOLO.category, tasks.length, SOLO.roundSeconds, day],
+          );
+          const joined = await this.insertPlayer(q, room!.id, name, avatar, token);
+          await q.query('update rooms set owner_id = $2 where id = $1', [room!.id, joined.playerId]);
+          await this.insertRounds(q, room!.id, room!.game_no, tasks);
+          await this.beginRound(q, room!.id, room!.game_no, 1, SOLO.roundSeconds);
+          return { code, ...joined };
+        });
+      } catch (err) {
+        if (!isUniqueViolation(err)) throw err;
+        const raced = await find(); // Two taps at once: the other one won.
+        if (raced) return raced;
+      }
+    }
+    throw new GameError(503, 'Could not start today’s game. Try again.');
+  }
+
+  /** Written by the first player of the day and shared by everyone after. */
+  private async dailyTasks(day: string): Promise<Task[]> {
+    const find = async () => (await this.db.query('select tasks from daily_tasks where day = $1', [day]))[0]?.tasks as Task[] | undefined;
+    const ready = await find();
+    if (ready) return ready;
+    const past = await this.db.query('select tasks from daily_tasks order by day desc limit 12');
+    let tasks: Task[];
+    try {
+      tasks = await this.ai.generate(SOLO.category, SOLO.rounds, past.flatMap((r) => (r.tasks as Task[]).map((t) => t.answer)));
+    } catch (err) {
+      if (!(err instanceof AiError)) throw err;
+      throw new GameError(503, 'Today’s game is not ready yet. Try again in a minute.');
+    }
+    await this.db.query('insert into daily_tasks (day, tasks) values ($1, $2) on conflict do nothing', [day, JSON.stringify(tasks)]);
+    return (await find())!;
+  }
+
   private async purge() {
     await this.db.query('delete from rooms where created_at < now() - make_interval(secs => $1)', [this.ttlDays * 86_400]);
     await this.db.query('delete from rate_limits where resets_at < now()');
@@ -104,7 +182,7 @@ export class Game {
 
   async lookup(code: string) {
     const room = await this.roomByCode(code);
-    return { code, status: room.status as string };
+    return { code, status: room.status as string, teamName: teamName(room) };
   }
 
   async join(code: string, name: string, avatar: Avatar) {
@@ -121,8 +199,7 @@ export class Game {
     }
   }
 
-  private async insertPlayer(q: Queryable, roomId: string, name: string, avatar: Avatar) {
-    const token = randomBytes(32).toString('base64url');
+  private async insertPlayer(q: Queryable, roomId: string, name: string, avatar: Avatar, token = randomBytes(32).toString('base64url')) {
     const [player] = await q.query(
       'insert into players (room_id, name, avatar, token_hash) values ($1, $2, $3, $4) returning id',
       [roomId, name, JSON.stringify(avatar), hashToken(token)],
@@ -131,7 +208,7 @@ export class Game {
   }
 
   private async roomByCode(code: string): Promise<Row> {
-    const [room] = await this.db.query('select id, status from rooms where code = $1', [code]);
+    const [room] = await this.db.query('select id, code, status, team_name from rooms where code = $1 and solo_day is null', [code]);
     if (!room) throw new GameError(404, 'No team has that code. Check it with whoever shared it.');
     return room;
   }
@@ -155,9 +232,10 @@ export class Game {
     const rows = await this.db.query(
       `update rooms set category = coalesce($3, category), rounds = coalesce($4, rounds),
          round_seconds = coalesce($5, round_seconds), error = null,
-         presenter_id = case when $6::boolean is null then presenter_id when $6 then owner_id end
+         presenter_id = case when $6::boolean is null then presenter_id when $6 then owner_id end,
+         is_public = coalesce($7, is_public)
        where id = $1 and owner_id = $2 and status = 'lobby' returning id`,
-      [player.roomId, player.id, s.category ?? null, s.rounds ?? null, s.roundSeconds ?? null, s.presenting ?? null],
+      [player.roomId, player.id, s.category ?? null, s.rounds ?? null, s.roundSeconds ?? null, s.presenting ?? null, s.isPublic ?? null],
     );
     if (!rows.length) await this.explain(player, 'Settings are locked while a game is running.');
     this.changed(player.roomId);
@@ -186,12 +264,7 @@ export class Game {
         const [now] = await q.query('select status, game_no, round_seconds from rooms where id = $1 for update', [room.id]);
         if (now?.status !== 'generating' || now.game_no !== room.game_no) return;
         await q.query('delete from rounds where room_id = $1 and game_no = $2', [room.id, room.game_no]);
-        await q.query(
-          `insert into rounds (room_id, game_no, number, task, answer, accepted)
-           select $1, $2, t.number, t.item->>'question', t.item->>'answer', t.item->'accepted'
-           from jsonb_array_elements($3::jsonb) with ordinality as t(item, number)`,
-          [room.id, room.game_no, JSON.stringify(tasks.map((t) => ({ ...t, accepted: [t.answer, ...t.accepted] })))],
-        );
+        await this.insertRounds(q, room.id, room.game_no, tasks);
         await this.beginRound(q, room.id, room.game_no, 1, now.round_seconds);
       });
     } catch (err) {
@@ -203,6 +276,15 @@ export class Game {
       );
     }
     this.changed(room.id);
+  }
+
+  private async insertRounds(q: Queryable, roomId: string, gameNo: number, tasks: Task[]) {
+    await q.query(
+      `insert into rounds (room_id, game_no, number, task, answer, accepted)
+       select $1, $2, t.number, t.item->>'question', t.item->>'answer', t.item->'accepted'
+       from jsonb_array_elements($3::jsonb) with ordinality as t(item, number)`,
+      [roomId, gameNo, JSON.stringify(tasks.map((t) => ({ ...t, accepted: [t.answer, ...t.accepted] })))],
+    );
   }
 
   async endRoundEarly(player: Player) {
@@ -225,10 +307,10 @@ export class Game {
   async playAgain(player: Player) {
     const rows = await this.db.query(
       `update rooms set status = 'lobby', current_round = 0, game_no = game_no + 1, next_at = null, error = null
-       where id = $1 and owner_id = $2 and status = 'finished' returning id`,
+       where id = $1 and owner_id = $2 and status = 'finished' and solo_day is null returning id`,
       [player.roomId, player.id],
     );
-    if (!rows.length) await this.explain(player, 'The current game has not finished yet.');
+    if (!rows.length) await this.explain(player, 'This game cannot be started again.');
     this.changed(player.roomId);
   }
 
@@ -355,15 +437,29 @@ export class Game {
   /** Cheap unlocked check, run on every poll: is there a deadline to act on? */
   private async tick(roomId: string) {
     const [room] = await this.db.query(
-      `select 1 as due from rooms m
-       left join rounds r on r.room_id = m.id and r.game_no = m.game_no and r.number = m.current_round
-       where m.id = $1 and (
+      `select ${OWNER_GONE} as owner_gone, (
          (m.status = 'playing' and ${ROUND_OVER})
          or (m.status = 'reveal' and m.next_at <= now())
-         or (m.status = 'generating' and m.generating_at < now() - interval '${GENERATING_SECONDS} seconds'))`,
+         or (m.status = 'generating' and m.generating_at < now() - interval '${GENERATING_SECONDS} seconds')) as due
+       from rooms m
+       left join rounds r on r.room_id = m.id and r.game_no = m.game_no and r.number = m.current_round
+       where m.id = $1`,
       [roomId, this.presence],
     );
-    if (room) await this.advance(roomId);
+    if (room?.owner_gone) await this.replaceOwner(roomId);
+    if (room?.due) await this.advance(roomId);
+  }
+
+  /** First come, first served: the team goes to whoever joined earliest among the players who are here. */
+  private async replaceOwner(roomId: string) {
+    await this.db.query(
+      `update rooms m set presenter_id = null, owner_id = (
+         select p.id from players p where p.room_id = m.id and p.removed_at is null
+           and p.last_seen_at > now() - make_interval(secs => $2)
+         order by p.joined_at, p.id limit 1)
+       where m.id = $1 and ${OWNER_GONE}`,
+      [roomId, this.presence],
+    );
   }
 
   /** Moves a room to its next stage if one is due. Safe to call from anywhere, any number of times. */
@@ -391,7 +487,14 @@ export class Game {
           [roomId, this.timing.revealMs / 1000],
         );
       } else if (room?.status === 'reveal' && (skipWait || room.next_due)) {
-        if (room.current_round < room.rounds) {
+        const [missed] = room.solo_day
+          ? await q.query(
+              `select 1 as yes from rounds r where r.room_id = $1 and r.game_no = $2 and r.number = $3
+                 and not exists (select 1 from attempts a where a.round_id = r.id and a.solved)`,
+              [roomId, room.game_no, room.current_round],
+            )
+          : [];
+        if (!missed && room.current_round < room.rounds) {
           await this.beginRound(q, roomId, room.game_no, room.current_round + 1, room.round_seconds);
         } else {
           await q.query(`update rooms set status = 'finished', next_at = null where id = $1`, [roomId]);
@@ -411,6 +514,28 @@ export class Game {
   }
 
   // ---------- state for clients ----------
+
+  /** For the home page: how many people are in a game right now, and the public teams that can be joined. */
+  liveNow() {
+    if (!this.live || Date.now() - this.live.at > LIVE_CACHE_MS) {
+      const now = Promise.all([
+        this.db.query('select count(*)::int as n from players where removed_at is null and last_seen_at > now() - make_interval(secs => $1)', [this.presence]),
+        this.db.query(
+          `select r.code, coalesce(r.team_name, 'Team ' || r.code) as "teamName", r.category, r.status, r.current_round as "currentRound", r.rounds, count(p.id)::int as players,
+             o.name as owner, o.avatar
+           from rooms r
+           join players p on p.room_id = r.id and p.removed_at is null and p.last_seen_at > now() - make_interval(secs => $1)
+           join players o on o.id = r.owner_id
+           where r.is_public and r.solo_day is null and r.status <> 'finished'
+           group by r.id, o.id order by r.status = 'lobby' desc, players desc, r.created_at desc limit 20`,
+          [this.presence],
+        ),
+      ]).then(([count, rooms]) => ({ players: count[0]!.n as number, rooms }));
+      this.live = { at: Date.now(), now };
+      now.catch(() => (this.live = undefined));
+    }
+    return this.live.now;
+  }
 
   async state(roomId: string) {
     let entry = this.cache.get(roomId);
@@ -436,7 +561,7 @@ export class Game {
     );
     if (!room) throw new GameError(404, 'This team no longer exists.');
     const builtAt = Date.now();
-    const [players, rounds] = await Promise.all([
+    const [players, rounds, replies] = await Promise.all([
       this.db.query(
         `select p.id, p.name, p.avatar, p.last_seen_at > now() - make_interval(secs => $4) as online,
            count(a.id) filter (where a.solved)::int as solved,
@@ -465,6 +590,7 @@ export class Game {
          where r.room_id = $1 and r.game_no = $2 and r.number <= $3 order by r.number`,
         [roomId, room.game_no, room.current_round],
       ),
+      this.replies(room),
     ]);
     const open = rounds.find((r) => !r.closed_at);
     const presenter = players.find((p) => p.id === room.presenter_id);
@@ -472,6 +598,7 @@ export class Game {
       builtAt,
       now: room.now_ms,
       code: room.code,
+      teamName: teamName(room),
       status: room.status,
       category: room.category,
       rounds: room.rounds,
@@ -479,8 +606,12 @@ export class Game {
       gameNo: room.game_no,
       currentRound: room.current_round,
       ownerId: room.owner_id,
+      isPublic: room.is_public,
       // Runs the game without playing, so never appears among the ranked players.
       presenter: presenter ? { id: presenter.id, name: presenter.name, avatar: presenter.avatar, online: presenter.online } : null,
+      // The daily game for one player. A missed round ends it.
+      solo: room.solo_day ? { lost: rounds.some((r) => r.closed_at && !r.solved_by) } : null,
+      replies,
       error: room.error,
       nextAt: room.next_at ? new Date(room.next_at).getTime() : null,
       players: rank(
@@ -507,5 +638,28 @@ export class Game {
           best: r.best_prompt === null ? null : { name: r.best_name, prompt: r.best_prompt, tokens: r.best_tokens },
         })),
     };
+  }
+
+  /**
+   * What the AI told people in this round. Questions are never included, since a good one could be copied.
+   * Solo players are strangers to each other, so they see no names, and only replies that several people got.
+   */
+  private async replies(room: Row) {
+    if (!room.solo_day) {
+      return this.db.query(
+        `select a.id, p.id as "playerId", p.name, p.avatar, a.reply, a.solved, 1 as people
+         from attempts a join players p on p.id = a.player_id and p.removed_at is null join rounds r on r.id = a.round_id
+         where r.room_id = $1 and r.game_no = $2 and r.number = $3 order by a.created_at desc limit 50`,
+        [room.id, room.game_no, room.current_round],
+      );
+    }
+    return this.db.query(
+      `select md5(lower(a.reply)) as id, null as "playerId", null as name, null as avatar,
+         min(a.reply) as reply, bool_or(a.solved) as solved, count(distinct a.player_id)::int as people
+       from rooms m join rounds r on r.room_id = m.id and r.number = $2 join attempts a on a.round_id = r.id
+       where m.solo_day = $1 and m.id <> $3 and a.reply <> ''
+       group by lower(a.reply) having count(distinct a.player_id) >= 2 order by people desc, reply limit 20`,
+      [room.solo_day, room.current_round, room.id],
+    );
   }
 }

@@ -1,5 +1,5 @@
 import { API_URL } from './config';
-import type { Profile, Seat } from './types';
+import type { OpenRoom, Profile, Seat } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -30,8 +30,11 @@ export async function request<T>(method: string, path: string, body?: unknown, t
   return data as T;
 }
 
-export const createTeam = (profile: Profile) => request<Seat>('POST', '/rooms', profile);
-export const findTeam = (code: string) => request<{ code: string; status: string }>('GET', `/rooms/${code}`);
+export const createTeam = (profile: Profile, team: { isPublic: boolean; teamName?: string }) => request<Seat>('POST', '/rooms', { ...profile, ...team });
+export const findTeam = (code: string) => request<{ code: string; status: string; teamName: string }>('GET', `/rooms/${code}`);
 export const joinTeam = (code: string, profile: Profile) => request<Seat>('POST', `/rooms/${code}/players`, profile);
+
+export const playSolo = (profile: Profile, device: string) => request<Seat>('POST', '/solo', { ...profile, device });
+export const liveNow = () => request<{ players: number; rooms: OpenRoom[] }>('GET', '/live');
 
 export const messageOf = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong. Try again.');

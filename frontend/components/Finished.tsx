@@ -18,13 +18,13 @@ export function Finished({ room, me, act }: { room: Room; me: string | null; act
   const rest = room.players.slice(STEPS);
   const note = (p: Room['players'][number]) => plural(p.attempts, 'question');
 
-  async function run(work: () => Promise<unknown>, failure?: string) {
+  async function again() {
     setBusy(true);
     setError(null);
     try {
-      await work();
+      await act('POST', '/play-again');
     } catch (e) {
-      setError(failure ?? messageOf(e));
+      setError(messageOf(e));
     } finally {
       setBusy(false);
     }
@@ -41,11 +41,8 @@ export function Finished({ room, me, act }: { room: Room; me: string | null; act
         </div>
         <Podium players={room.players} me={me} note={note} entrance />
         <div className={isOwner ? 'pair' : 'pair one'}>
-          <button className="btn primary" disabled={busy}
-            onClick={() => run(async () => (await import('@/lib/pdf')).downloadResults(room), 'The PDF could not be created. Try again.')}>
-            Download PDF
-          </button>
-          {isOwner && <button className="btn" disabled={busy} onClick={() => run(() => act('POST', '/play-again'))}>Play again</button>}
+          <PdfButton room={room} />
+          {isOwner && <button className="btn" disabled={busy} onClick={again}>Play again</button>}
         </div>
       </section>
 
@@ -64,22 +61,42 @@ export function Finished({ room, me, act }: { room: Room; me: string | null; act
             <PointsTable players={rest} me={me} label="Everyone else" rounds={room.rounds} note={note} />
           </section>
         )}
-        <section className="panel rounds">
-          <header className="panel-head"><h2>Every round</h2></header>
-          <ol className="scroll recap" tabIndex={0} aria-label="Every round">
-            {room.history.map((r) => (
-              <li key={r.number}>
-                <b className="rank">{r.number}</b>
-                <div>
-                  <div className="recap-top"><b>{r.answer}</b><span className="hint">{r.best ? `${r.best.name}, ${plural(r.best.tokens, 'token')}` : 'Not solved'}</span></div>
-                  {r.best && (pieces(r.best.prompt).length > 8 ? <p className="asked">{r.best.prompt}</p> : <Chips text={r.best.prompt} />)}
-                  <p className="hint">{r.question}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </section>
+        <RoundList room={room} />
       </div>
     </div>
+  );
+}
+
+export function PdfButton({ room }: { room: Room }) {
+  const [state, setState] = useState<'ready' | 'busy' | 'failed'>('ready');
+  async function download() {
+    setState('busy');
+    try {
+      (await import('@/lib/pdf')).downloadResults(room);
+      setState('ready');
+    } catch {
+      setState('failed');
+    }
+  }
+  return <button type="button" className="btn primary" disabled={state === 'busy'} onClick={download}>{state === 'failed' ? 'Try PDF again' : 'Download PDF'}</button>;
+}
+
+export function RoundList({ room }: { room: Room }) {
+  return (
+    <section className="panel rounds">
+      <header className="panel-head"><h2>Every round</h2></header>
+      <ol className="scroll recap" tabIndex={0} aria-label="Every round">
+        {room.history.map((r) => (
+          <li key={r.number}>
+            <b className="rank">{r.number}</b>
+            <div>
+              <div className="recap-top"><b>{r.answer}</b><span className="hint">{r.best ? `${room.solo ? '' : `${r.best.name}, `}${plural(r.best.tokens, 'token')}` : 'Not solved'}</span></div>
+              {r.best && (pieces(r.best.prompt).length > 8 ? <p className="asked">{r.best.prompt}</p> : <Chips text={r.best.prompt} />)}
+              <p className="hint">{r.question}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }

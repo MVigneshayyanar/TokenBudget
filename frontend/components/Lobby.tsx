@@ -22,9 +22,9 @@ export function Lobby({ room, me, act }: { room: Room; me: string | null; act: R
   return (
     <div className="duo even lobby">
       <section className="panel team">
-        <h1 className="sr-only">Team {room.code}</h1>
+        <h1 className="sr-only">{room.teamName}, code {room.code}</h1>
         <Invite code={room.code} />
-        <h2 className={error ? 'error' : undefined} role={error ? 'alert' : undefined}>{error ?? `${plural(room.players.length, 'player')} here`}</h2>
+        <h2 className={error ? 'error' : undefined} role={error ? 'alert' : undefined}>{error ?? <><span className="team-name" title={room.teamName}>{room.teamName}</span><span className="team-size">{plural(room.players.length, 'player')} here</span></>}</h2>
         <ul className="people">
           {[...people].sort((a, b) => Number(b.id === room.ownerId) - Number(a.id === room.ownerId)).map((p) => (
             <li key={p.id} className={p.online ? '' : 'away'}>

@@ -1,7 +1,6 @@
 'use client';
 
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import type { PlayerState } from './types';
 
 const EASE = 'cubic-bezier(.3,.9,.3,1)';
 
@@ -9,7 +8,7 @@ const EASE = 'cubic-bezier(.3,.9,.3,1)';
  * Flies players to their new place when the order changes, also between the podium and the list below it.
  * Every player is an element with data-id somewhere inside the board, and its avatar marks where it is.
  */
-export function useFlight(board: RefObject<HTMLElement | null>, players: PlayerState[]) {
+export function useFlight(board: RefObject<HTMLElement | null>, players: { id: string }[]) {
   const seen = useRef(new Map<string, { place: number; x: number; y: number; podium: boolean }>());
 
   useLayoutEffect(() => {

@@ -29,7 +29,8 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     {
-      source: '/((?!_next/static|_next/image|icon.svg).*)',
+      // Pages only: files such as images, robots.txt and sitemap.xml need no script policy.
+      source: '/((?!_next/static|_next/image|.*\\.(?:txt|xml|webmanifest|ico|svg|png)$).*)',
       missing: [
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },

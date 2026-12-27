@@ -27,9 +27,20 @@ export interface PastRound {
   solvedBy: number;
   best: { name: string; prompt: string; tokens: number } | null;
 }
+/** What the AI told someone in this round. In a solo game there are no names, only how many people got it. */
+export interface Reply {
+  id: string;
+  playerId: string | null;
+  name: string | null;
+  avatar: AvatarConfig | null;
+  reply: string;
+  solved: boolean;
+  people: number;
+}
 export interface Room {
   now: number;
   code: string;
+  teamName: string;
   status: 'lobby' | 'generating' | 'playing' | 'reveal' | 'finished';
   category: string;
   rounds: number;
@@ -37,13 +48,29 @@ export interface Room {
   gameNo: number;
   currentRound: number;
   ownerId: string | null;
+  isPublic: boolean;
   /** The owner, when running the game on screen instead of playing. Never listed in players. */
   presenter: Pick<PlayerState, 'id' | 'name' | 'avatar' | 'online'> | null;
+  /** Set in the daily game for one player. A missed round ends it. */
+  solo: { lost: boolean } | null;
+  replies: Reply[];
   error: string | null;
   nextAt: number | null;
   players: PlayerState[];
   round: { number: number; answer: string; endsAt: number } | null;
   history: PastRound[];
+}
+/** A public team on the home page. */
+export interface OpenRoom {
+  code: string;
+  teamName: string;
+  owner: string;
+  avatar: AvatarConfig;
+  category: string;
+  status: Room['status'];
+  currentRound: number;
+  rounds: number;
+  players: number;
 }
 export interface Attempt {
   id: string;
@@ -66,5 +93,6 @@ export const LIMITS = {
   promptChars: 200,
   attemptsPerRound: 10,
   nameChars: 20,
+  teamNameChars: 24,
   categoryChars: 40,
 } as const;

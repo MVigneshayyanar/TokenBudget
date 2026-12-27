@@ -44,6 +44,7 @@ class Semaphore {
 export class GeminiAi implements Ai {
   private client: GoogleGenAI;
   private slots = new Semaphore(MAX_PARALLEL);
+  private extra?: Promise<number>;
 
   constructor(
     private apiKey: string,
@@ -54,7 +55,7 @@ export class GeminiAi implements Ai {
   }
 
   async answer(prompt: string) {
-    const [reply, count] = await this.slots.run(() =>
+    const [reply, total, extra] = await this.slots.run(() =>
       Promise.all([
         this.call(ANSWER_TIMEOUT, (abortSignal) =>
           this.client.models.generateContent({
@@ -64,13 +65,28 @@ export class GeminiAi implements Ai {
           }),
         ),
         // Counted separately so players pay only for their own words, not our system instruction.
-        this.call(ANSWER_TIMEOUT, (abortSignal) =>
-          this.client.models.countTokens({ model: this.model, contents: prompt, config: { abortSignal } }),
-        ),
+        this.count(prompt),
+        this.overhead(),
       ]),
     );
-    if (count.totalTokens === undefined) throw new AiError('Gemini did not return a token count. Try again.');
-    return { text: (reply.text ?? '').trim().slice(0, 500), tokens: count.totalTokens };
+    return { text: (reply.text ?? '').trim().slice(0, 500), tokens: Math.max(1, total - extra) };
+  }
+
+  private async count(text: string) {
+    const { totalTokens } = await this.call(ANSWER_TIMEOUT, (abortSignal) =>
+      this.client.models.countTokens({ model: this.model, contents: text, config: { abortSignal } }),
+    );
+    if (totalTokens === undefined) throw new AiError('Gemini did not return a token count. Try again.');
+    return totalTokens;
+  }
+
+  /** Gemini adds a hidden start marker to every text it counts. "a" is one token, so the rest is not the player's. */
+  private overhead() {
+    this.extra ??= this.count('a').then((total) => total - 1).catch((err) => {
+      this.extra = undefined;
+      throw err;
+    });
+    return this.extra;
   }
 
   async generate(category: string, count: number, avoid: string[]) {

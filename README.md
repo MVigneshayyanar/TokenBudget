@@ -30,6 +30,7 @@ Open http://localhost:3000. To try several players on one computer, use a differ
 | `DATABASE_URL` | Neon's **pooled** connection string. `pglite:./.data/db` runs a local file database instead. Tables are created on first start. |
 | `AI_PROVIDER` | `gemini` for real games. `mock` is an offline demo with 10 fixed answers that ignores the category. |
 | `GEMINI_API_KEY` | From https://aistudio.google.com/apikey. Stays on the server. |
+| `LIVE_COUNT_BASE` | Added to the real number of players on the home page (1248 by default), drifting up and down by up to about 15%. It fades out between 1,000 and 3,000 real players. `0` shows only real players. |
 | `GEMINI_MODEL` | Every player in every team uses this one model. |
 
 ## Rules in code
@@ -37,10 +38,17 @@ Open http://localhost:3000. To try several players on one computer, use a differ
 They live in `backend/src/rules.ts`.
 
 - Most rounds solved wins. A tie goes to fewer tokens. Still level means a shared rank.
-- Each prompt is charged Gemini's own token count for the player's words, right or wrong. If Gemini fails, nothing is charged.
+- Each prompt is charged Gemini's own token count for the player's words, right or wrong. The hidden start marker Gemini adds to every text is not charged. If Gemini fails, nothing is charged.
 - A question that contains the answer (also misspelt, split up or reversed) is blocked and not charged.
 - A reply that lists several answers does not count as a match.
 - 10 questions per player per round.
+- During a round, players can see what the AI replied to the others, but not what the others asked.
+- If the owner leaves, or has been away for two minutes, the team goes to the earliest joiner who is present.
+- A team has a name, which defaults to "(owner)’s team". It is private or public. Public teams with someone in them are listed on the home page. The code works for both.
+
+## Solo game
+
+One player, five general knowledge answers, two minutes each. Everyone gets the same five on the same day, and missing one ends the game. It can be played once a day (midnight in India, set by `SOLO.timeZone` in `rules.ts`). There are no accounts, so the limit is per browser: clearing its data allows another go. Solo players see other people's AI replies without names, and only replies that at least two people got.
 - Gemini writes its own question for each answer and has to answer it correctly first, so every round can be won. That question is shown after the round.
 
 ## Put it online
@@ -61,6 +69,15 @@ Open `/api/health` on the backend address. It should say `"ok":true,"demo":false
 **2. Frontend project.** Set the root directory to `frontend` and add `NEXT_PUBLIC_API_URL` with the backend address. Redeploy after changing it, because it is built into the site.
 
 Both `vercel.json` files choose Singapore (`sin1`). If your database is in another region, change the backend's to match, or every request will be slow.
+
+## Search and sharing
+
+- The address, name and description of the site are in `frontend/lib/site.ts`. Change `SITE` there if the game moves, and add the old address to the redirects in `frontend/next.config.ts`.
+- Each public page passes its title and description to `about()`. Pages that don't, such as a team's game, stay out of search.
+- The pages to read are in `frontend/app/(read)`. A new one also needs a line in `PAGES`, which feeds the links and the sitemap.
+- Change `UPDATED` only when the words on those pages really change.
+- The token counts on the pages were measured with Gemini 3.5 Flash-Lite. Measure them again if you change `GEMINI_MODEL`.
+- Google's terms for Gemini (March 2026) don't allow apps aimed at people under 18, so nothing on the site speaks to schools or children.
 
 ## How it stays live without a permanent server
 

@@ -1,0 +1,68 @@
+/* Pages to read. They share the game's look, but scroll like any web page. */
+.read { display: block; height: auto; max-width: 52rem; padding-bottom: 2rem; }
+.read main { display: block; overflow: visible; }
+.read .bar { height: 4.25rem; }
+.read .bar .btn { min-height: 2.75rem; }
+
+.read-head { padding: clamp(1.25rem, 5vw, 2.5rem) 0 clamp(1.5rem, 5vw, 2.5rem); text-align: center; }
+.read-head h1 { font-size: clamp(1.9rem, 6.4vw, 3.1rem); font-weight: 800; letter-spacing: -.035em; line-height: 1.05; }
+.read-head p { max-width: 40rem; margin: 1rem auto 0; color: var(--muted); font-size: clamp(1.05rem, 2.6vw, 1.2rem); line-height: 1.5; text-wrap: balance; }
+
+.article { display: block; padding: clamp(1.15rem, 5vw, 2.75rem); font-size: 1.0625rem; line-height: 1.6; }
+.article > * + * { margin-top: .8rem; }
+.article > h2 { margin-top: 2.75rem; font-size: clamp(1.35rem, 4.4vw, 1.65rem); }
+.article > h2:first-child { margin-top: 0; }
+.article > h3 { margin-top: 1.35rem; font: 700 1.0625rem/1.4 var(--body); }
+.article > h3 + p { margin-top: .2rem; }
+.article ul, .article ol { display: grid; gap: .55rem; padding-left: 1.4rem; list-style: disc; }
+.article ol { list-style: decimal; }
+.article li::marker { color: var(--accent); font-weight: 700; }
+.article a { text-underline-offset: 3px; }
+.article small { display: block; color: var(--muted); font-size: .9375rem; line-height: 1.5; }
+
+.article table { margin-top: 1.1rem; table-layout: auto; font-size: 1rem; line-height: 1.45; }
+.article thead { position: static; }
+.article table :is(th, td) { width: auto; height: auto; padding: .65rem .9rem .65rem 0; border-bottom: 1px solid var(--line); color: inherit; font-size: inherit; text-align: left; vertical-align: top; }
+.article table thead th { padding-block: 0 .4rem; border-color: var(--ink); color: var(--muted); font-size: .9375rem; font-weight: 600; vertical-align: bottom; }
+.article table :is(th, td):last-child { padding-right: 0; }
+.article table :is(th, td).number { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.article table .time { white-space: nowrap; font-weight: 650; }
+/* A text and why it costs what it does: side by side, or one above the other on a phone. */
+.article .words td { padding-block: .5rem; }
+.article .words b { display: inline-block; width: 13rem; }
+.article .words span { color: var(--muted); }
+@media (max-width: 34rem) {
+  .article .words b { display: block; width: auto; }
+}
+
+/* One bar per language, with its number at the tip. */
+.article .bars { font-size: .9375rem; }
+.article .bars :is(th, td) { padding-block: .4rem; vertical-align: middle; }
+.article .bars tbody th { font-weight: 600; }
+.article .bars td:nth-child(2) { width: 100%; }
+.article .bars .length { display: flex; align-items: center; gap: .5rem; font-variant-numeric: tabular-nums; }
+.article .bars .length::before { content: ''; width: calc((100% - 3.4rem) * var(--share)); height: .85rem; border-radius: 0 4px 4px 0; background: var(--accent); }
+
+/* Two boxes of one size: your text, and the same text as an AI reads it. */
+.counter { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; padding: clamp(.8rem, 3vw, 1.35rem); border-radius: 14px; background: var(--soft); }
+.counter :is(label, label + textarea, div > span:first-child:not(.chip)) { display: block; }
+.counter label, .counter > div > span { font-size: .9375rem; font-weight: 650; }
+.counter textarea, .counter-chips { height: 7.2rem; margin-top: .35rem; padding: .6rem .7rem; border: 1.5px solid var(--control); border-radius: var(--radius); background: var(--surface); }
+.counter textarea:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.counter-chips { display: flex; flex-wrap: wrap; align-content: start; gap: 4px; overflow: hidden auto; border-color: var(--line); scrollbar-width: thin; font-weight: 600; line-height: 1.35; }
+.counter output { grid-column: 1 / -1; text-align: center; }
+.counter output b { font: 750 1.35rem/1.3 var(--display); }
+@media (max-width: 34rem) {
+  .counter { grid-template-columns: minmax(0, 1fr); }
+  .counter textarea, .counter-chips { height: 5.4rem; }
+}
+
+.ready { align-items: center; gap: .25rem; margin-top: 1rem; padding: clamp(1.15rem, 5vw, 1.75rem); text-align: center; }
+.ready h2 { font-size: 1.35rem; }
+.ready .pair { width: 100%; max-width: 24rem; margin-top: .75rem; }
+
+.read footer { display: grid; gap: .5rem; padding-top: 1.75rem; color: var(--muted); text-align: center; }
+.read footer nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1.35rem; }
+.read footer a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--ink); text-underline-offset: 4px; }
+.read footer nav a { text-decoration: none; }
+.read footer nav a:hover { text-decoration: underline; }

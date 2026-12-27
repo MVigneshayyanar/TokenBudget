@@ -8,10 +8,15 @@ import { Avatar, COLORS, FEATURES, PRESETS, randomAvatar } from './Avatar';
 
 const same = (a: AvatarConfig, b: AvatarConfig) => FEATURES.every((f) => a[f.key] === b[f.key]);
 
-export function ProfileForm({ action, busyLabel, onSubmit }: {
+export function ProfileForm({ action, busyLabel, note, onSubmit, field, children }: {
   action: string;
   busyLabel: string;
+  note: string;
   onSubmit: (profile: Profile) => Promise<void>;
+  /** One more question, shown under the name. */
+  field?: React.ReactNode;
+  /** Extra choices, shown above the buttons. */
+  children?: React.ReactNode;
 }) {
   const [name, setName] = useState('');
   const [avatar, setAvatar] = useState<AvatarConfig>(PRESETS[0]!);
@@ -29,7 +34,7 @@ export function ProfileForm({ action, busyLabel, onSubmit }: {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const profile = { name: name.trim(), avatar };
-    if (!profile.name) return setError('Enter a name so your team knows who you are.');
+    if (!profile.name) return setError('Enter a name first.');
     setBusy(true);
     setError(null);
     try {
@@ -45,10 +50,13 @@ export function ProfileForm({ action, busyLabel, onSubmit }: {
     <form onSubmit={submit} className="panel profile" noValidate>
       <div className="look">
         <div className="look-stage"><Avatar avatar={avatar} size={200} /></div>
+        <div className={field ? 'fields two' : 'fields'}>
         <div className="field">
           <label htmlFor="name">Your name</label>
           <input id="name" value={name} onChange={(e) => { setName(e.target.value); setError(null); }} maxLength={LIMITS.nameChars}
-            autoComplete="nickname" aria-invalid={!!error} aria-describedby="profile-note" />
+            autoComplete="nickname" placeholder="Your name" aria-invalid={!!error} aria-describedby="profile-note" />
+        </div>
+        {field}
         </div>
       </div>
 
@@ -89,7 +97,8 @@ export function ProfileForm({ action, busyLabel, onSubmit }: {
       </div>
 
       <div className="submit">
-        <p id="profile-note" className={error ? 'error' : 'hint'} role={error ? 'alert' : undefined}>{error ?? 'This is how your team sees you.'}</p>
+        {children}
+        <p id="profile-note" className={error ? 'error' : 'hint'} role={error ? 'alert' : undefined}>{error ?? note}</p>
         <div className="pair">
           <button type="button" className="btn" onClick={() => setAvatar(randomAvatar())}>Surprise me</button>
           <button className="btn primary" disabled={busy}>{busy ? busyLabel : action}</button>

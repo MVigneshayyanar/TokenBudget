@@ -77,6 +77,14 @@ create table if not exists rate_limits (
   resets_at timestamptz not null
 );
 alter table rooms add column if not exists presenter_id uuid;
+alter table rooms add column if not exists solo_day date;
+create index if not exists rooms_solo_day on rooms (solo_day) where solo_day is not null;
+create table if not exists daily_tasks (
+  day date primary key,
+  tasks jsonb not null
+);
+alter table rooms add column if not exists is_public boolean not null default false;
+alter table rooms add column if not exists team_name text;
 `;
 
 export async function openDb(url: string): Promise<Db> {
@@ -107,7 +115,7 @@ async function openPg(url: string): Promise<Db> {
   // Neon closes idle connections; without a listener that would crash the process.
   pool.on('error', (err) => console.error('Postgres idle connection error:', err.message));
   const { rows } = await pool.query(
-    `select exists (select 1 from pg_attribute where attrelid = to_regclass('rooms') and attname = 'presenter_id') as ready`,
+    `select exists (select 1 from pg_attribute where attrelid = to_regclass('rooms') and attname = 'team_name') as ready`,
   );
   // One multi-statement query is one transaction, and the lock stops two cold starts from racing.
   if (!rows[0].ready) await pool.query(`select pg_advisory_xact_lock(721104); ${SCHEMA}`);

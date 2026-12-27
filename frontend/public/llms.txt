@@ -1,0 +1,17 @@
+# Token Budget
+
+> A free online party game. Everyone sees the same answer, and each player writes a question that makes an AI (Google's Gemini) say it. Whoever solves the most answers wins. In a tie, the fewest tokens wins.
+
+- Plays in the browser at https://tokenbudget.reversun.com with no app and no account.
+- For 2 or more players, or solo once a day. Ages 18 and over.
+- 3 to 10 rounds of 1 to 10 minutes, on any topic and in the topic's language.
+- Example: to get "Banana", the question "monkey fruit" costs 2 tokens and "What is the yellow fruit monkeys eat?" costs 8.
+- Made by Reversun, https://www.reversun.com
+
+## Pages
+
+- [How to play](https://tokenbudget.reversun.com/how-to-play): rules, scoring, and tips tested on the game's own AI
+- [What is a token in AI?](https://tokenbudget.reversun.com/what-is-a-token): a token counter, and the tokens the same text needs in 16 languages, measured with Gemini 3.5 Flash-Lite on 27 December 2026
+- [AI icebreaker for remote teams](https://tokenbudget.reversun.com/team-building): a 20-minute plan for video calls
+- [AI workshop activity](https://tokenbudget.reversun.com/ai-workshop): a 30-minute plan for company training and adult classes
+- [Privacy](https://tokenbudget.reversun.com/privacy): what is kept, for how long, and who sees it

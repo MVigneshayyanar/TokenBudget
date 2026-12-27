@@ -5,7 +5,8 @@ import { messageOf } from '@/lib/api';
 import { pieces, plural } from '@/lib/tokens';
 import { LIMITS, type Attempt, type Room } from '@/lib/types';
 import type { RoomActions } from '@/lib/useRoom';
-import { History } from './History';
+import { Replies } from './Replies';
+import { SoloProgress } from './Solo';
 import { Standings } from './Standings';
 import { clock, useCountdown } from './useCountdown';
 
@@ -46,7 +47,7 @@ export function Round({ room, me, attempts, clockOffset, submit }: {
   }
 
   return (
-    <div className="duo play" style={{ '--rows': room.players.length } as React.CSSProperties}>
+    <div className="duo play" style={{ '--rows': room.solo ? room.rounds : room.players.length } as React.CSSProperties}>
       <section className="panel round">
         <RoundBar left={`Round ${round.number} of ${room.rounds}`} category={room.category}>
           <span className={`timer${left <= 10 ? ' low' : ''}`} role="timer" aria-label="Time left">{clock(left)}</span>
@@ -79,13 +80,13 @@ export function Round({ room, me, attempts, clockOffset, submit }: {
         ) : (
           <div className={`notice${solved ? ' good' : ''}`} role="status">
             <b>{solved ? `Solved for ${plural(spent, 'token')}` : left === 0 ? 'Time’s up' : 'Out of tries'}</b>
-            <span>{left === 0 && !solved ? 'Waiting for the last replies.' : 'Waiting for the others.'}</span>
+            <span>{left === 0 && !solved ? 'Waiting for the last replies.' : room.solo ? 'One moment.' : 'Waiting for the others.'}</span>
           </div>
         )}
         </div>
-        <History attempts={attempts} error={error} />
+        <Replies room={room} me={me} latest={attempts.at(-1)} error={error} />
       </section>
-      <Standings room={room} me={me} title="Live points" />
+      {room.solo ? <SoloProgress room={room} /> : <Standings room={room} me={me} title="Live points" />}
     </div>
   );
 }

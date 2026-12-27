@@ -25,13 +25,16 @@ async function fake(t: TestContext, handler: (path: string, body: any, n: number
 }
 const says = (text: string) => ({ json: { candidates: [{ content: { role: 'model', parts: [{ text }] } }] } });
 
+/** One token per word, plus the hidden start marker the real API also counts. */
+const counted = (body: any): Reply => ({ json: { totalTokens: body.contents[0].parts[0].text.split(' ').length + 1 } });
+
 test('charges only for the player’s words and sends no sampling settings', async (t) => {
-  const { ai, calls } = await fake(t, (path) =>
-    path.includes('countTokens') ? { json: { totalTokens: 3 } } : says('M. K. Stalin'),
-  );
+  const { ai, calls } = await fake(t, (path, body) => (path.includes('countTokens') ? counted(body) : says('M. K. Stalin')));
   assert.deepEqual(await ai.answer('tn cm name'), { text: 'M. K. Stalin', tokens: 3 });
-  const count = calls.find((c) => c.path.includes('countTokens'))!;
-  assert.ok(!JSON.stringify(count.body).includes('Answer the user'));
+  assert.equal((await ai.answer('cm')).tokens, 1);
+  const counts = calls.filter((c) => c.path.includes('countTokens'));
+  assert.equal(counts.length, 3, 'the hidden marker is measured only once');
+  assert.ok(!JSON.stringify(counts).includes('Answer the user'));
   const generate = calls.find((c) => c.path.includes('generateContent'))!;
   assert.ok(JSON.stringify(generate.body.systemInstruction).includes('final answer'));
   assert.equal(generate.body.generationConfig.temperature, undefined);
@@ -51,6 +54,19 @@ test('keeps only tasks the model can answer, then tops up', async (t) => {
   });
   const tasks = await ai.generate('Science', 3, []);
   assert.deepEqual(tasks.map((x) => x.answer), ['ans1x', 'ans4x', 'ans11x']);
+});
+
+test('a failed marker check is tried again on the next question', async (t) => {
+  let broken = true;
+  const { ai } = await fake(t, (path, body) => {
+    if (!path.includes('countTokens')) return says('Chennai');
+    if (broken && body.contents[0].parts[0].text === 'a') return { status: 400, json: { error: { code: 400, message: 'no' } } };
+    return counted(body);
+  });
+  t.mock.method(console, 'error', () => {});
+  await assert.rejects(ai.answer('tn capital'), AiError);
+  broken = false;
+  assert.equal((await ai.answer('tn capital')).tokens, 2);
 });
 
 test('retries once when rate limited, then gives a clear error', async (t) => {

@@ -111,7 +111,7 @@ export function buildResults(room: Room, date = new Date()) {
   s.y += 14;
   s.y += s.text(room.category, left, s.y, { size: 13 }) * 6.3;
   s.text(
-    `Team ${room.code}, ${plural(room.rounds, 'round')}, ${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`,
+    `${room.solo ? 'Solo game' : `${room.teamName}, code ${room.code}`}, ${plural(room.rounds, 'round')}, ${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`,
     left, s.y, { color: MUTED },
   );
   s.y += 12;

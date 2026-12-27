@@ -7,6 +7,7 @@ import type { Room } from '@/lib/types';
 import type { RoomActions } from '@/lib/useRoom';
 import { Chips } from './Chips';
 import { RoundBar } from './Round';
+import { SoloProgress } from './Solo';
 import { Standings } from './Standings';
 import { useCountdown } from './useCountdown';
 
@@ -15,10 +16,10 @@ export function Reveal({ room, me, clockOffset, act }: { room: Room; me: string 
   const [error, setError] = useState<string | null>(null);
   const past = room.history.at(-1);
   const mine = room.players.find((p) => p.id === me)?.round;
-  const last = room.currentRound >= room.rounds;
+  const last = room.currentRound >= room.rounds || Boolean(room.solo?.lost);
   if (!past) return null;
   return (
-    <div className="duo play" style={{ '--rows': room.players.length } as React.CSSProperties}>
+    <div className="duo play" style={{ '--rows': room.solo ? room.rounds : room.players.length } as React.CSSProperties}>
       <section className="panel round">
         <RoundBar left={`Round ${past.number} of ${room.rounds}`} category={room.category}>
           <span className="next-in">{last ? 'Results' : 'Next'} in {left}s</span>
@@ -29,10 +30,10 @@ export function Reveal({ room, me, clockOffset, act }: { room: Room; me: string 
         </div>
         {past.best ? (
           <div className="best">
-            <p className="hint">Shortest winning question, by {past.best.name}</p>
+            <p className="hint">{room.solo ? 'Your winning question' : `Shortest winning question, by ${past.best.name}`}</p>
             <div>{pieces(past.best.prompt).length > 8 ? <p className="best-long">{past.best.prompt}</p> : <Chips text={past.best.prompt} />}<b>{plural(past.best.tokens, 'token')}</b></div>
           </div>
-        ) : <p className="notice">Nobody solved this one.</p>}
+        ) : <p className="notice">{room.solo ? 'You missed this one, so today’s game is over.' : 'Nobody solved this one.'}</p>}
         <div className="system-question">
           <span className="hint">The system asked: </span>
           {past.question}
@@ -45,12 +46,12 @@ export function Reveal({ room, me, clockOffset, act }: { room: Room; me: string 
           </p>
           {me === room.ownerId && (
             <button className="btn primary" onClick={() => act('POST', '/next').catch((e) => setError(messageOf(e)))}>
-              {last ? 'Show final table' : 'Start next round'}
+              {room.solo ? (last ? 'See your result' : 'Next answer') : last ? 'Show final table' : 'Start next round'}
             </button>
           )}
         </div>
       </section>
-      <Standings room={room} me={me} title="Live points" />
+      {room.solo ? <SoloProgress room={room} /> : <Standings room={room} me={me} title="Live points" />}
     </div>
   );
 }
