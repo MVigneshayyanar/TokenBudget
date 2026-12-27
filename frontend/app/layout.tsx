@@ -13,6 +13,8 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE),
   applicationName: NAME,
   title: { default: NAME, template: `%s | ${NAME}` },
+  // Proves to Bing Webmaster Tools that the site is ours.
+  verification: { other: { 'msvalidate.01': 'AF7A9C7FAF66E50EB3E9934B9669EF63' } },
 };
 // resizes-content keeps the question box above the on-screen keyboard.
 export const viewport: Viewport = { themeColor: '#221f5c', interactiveWidget: 'resizes-content' };
