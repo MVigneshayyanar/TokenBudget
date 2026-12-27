@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Bricolage_Grotesque, Figtree } from 'next/font/google';
 import { Props } from '@/components/Props';
+import { Visits } from '@/components/Visits';
 import { about, NAME, SITE, SUMMARY } from '@/lib/site';
 import './globals.css';
 
@@ -25,7 +26,7 @@ export const dynamic = 'force-dynamic';
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${display.variable} ${body.variable}`}>
-      <body><Props />{children}</body>
+      <body><Props />{children}<Visits /></body>
     </html>
   );
 }

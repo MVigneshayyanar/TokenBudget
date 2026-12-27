@@ -16,6 +16,7 @@ export default function Privacy() {
           <li>The name and character you pick, your team’s name and topic, your questions, the AI’s replies and your points.</li>
           <li>We delete a team with all of this about 7 days after it was created.</li>
           <li>To stop misuse, we count requests from each internet address for up to 10 minutes. We store a scrambled form of the address.</li>
+          <li>We count page visits with Vercel Web Analytics, which uses no cookies. It records the page, the site you came from, your country or region, and your type of browser and device. We remove team codes from the page address first.</li>
         </ul>
 
         <h2>Who else sees it</h2>
