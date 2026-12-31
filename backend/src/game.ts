@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
 import { AiError, type Ai } from './ai.js';
 import type { Db, Queryable, Row } from './db.js';
-import { givesAnswer, judge, LIMITS, rank, SOLO, type Task } from './rules.js';
+import { givesAnswer, judge, LIMITS, rank, SOLO, soloTopic, type Task } from './rules.js';
 
 export class GameError extends Error {
   constructor(
@@ -163,12 +163,13 @@ export class Game {
     const find = async () => (await this.db.query('select tasks from daily_tasks where day = $1', [day]))[0]?.tasks as Task[] | undefined;
     const ready = await find();
     if (ready) return ready;
-    const past = await this.db.query('select tasks from daily_tasks order by day desc limit 12');
+    const past = await this.db.query('select tasks from daily_tasks order by day desc limit 60');
     let tasks: Task[];
     try {
-      tasks = await this.ai.generate(SOLO.category, SOLO.rounds, past.flatMap((r) => (r.tasks as Task[]).map((t) => t.answer)));
+      tasks = await this.ai.generate(soloTopic(), SOLO.rounds, past.flatMap((r) => (r.tasks as Task[]).flatMap((t) => [t.answer, ...t.accepted])));
     } catch (err) {
       if (!(err instanceof AiError)) throw err;
+      console.error('Could not write today’s solo game:', err.message);
       throw new GameError(503, 'Today’s game is not ready yet. Try again in a minute.');
     }
     await this.db.query('insert into daily_tasks (day, tasks) values ($1, $2) on conflict do nothing', [day, JSON.stringify(tasks)]);

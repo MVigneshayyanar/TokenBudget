@@ -17,7 +17,26 @@ export const LIMITS = {
 /** The daily game for one player. Everyone gets the same answers, and missing one ends it until the next day. */
 export const SOLO = { category: 'General knowledge', rounds: 5, roundSeconds: 120, timeZone: 'Asia/Kolkata' } as const;
 
+/** Each day's solo game mixes a few of these, so the answers do not settle into the same famous ones. */
+const SUBJECTS = [
+  'rivers', 'mountains', 'islands', 'capital cities', 'famous buildings', 'oceans', 'deserts', 'flags', 'animals', 'birds',
+  'sea life', 'insects', 'trees and flowers', 'fruit', 'spices', 'dishes of the world', 'drinks', 'the human body', 'planets and stars',
+  'weather', 'chemical elements', 'inventions', 'inventors', 'scientists', 'computers', 'vehicles', 'tools', 'gemstones', 'fabrics',
+  'musical instruments', 'dances', 'painters', 'books', 'fairy tales', 'mythology', 'explorers', 'ancient history', 'festivals',
+  'languages', 'currencies', 'sports', 'board games', 'toys', 'jobs', 'dinosaurs',
+];
+export const soloTopic = () => `${SOLO.category}: ${shuffle(SUBJECTS).slice(0, 8).join(', ')}`;
+
 const REPLY_WORDS_JUDGED = 20;
+
+export function shuffle<T>(list: readonly T[]): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
+}
 
 export type Outcome = 'solved' | 'wrong' | 'hedged' | 'empty';
 
@@ -36,7 +55,7 @@ export function normalize(text: string): string {
 }
 
 const words = (text: string) => normalize(text).split(' ').filter(Boolean);
-const stripArticle = (text: string) => normalize(text).replace(/^(the|a|an) (?=.)/, '');
+export const stripArticle = (text: string) => normalize(text).replace(/^(the|a|an) (?=.)/, '');
 
 export function mentions(text: string, accepted: string[]): boolean {
   const haystack = ` ${normalize(text)} `;

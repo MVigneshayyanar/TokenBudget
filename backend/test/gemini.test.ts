@@ -42,18 +42,20 @@ test('charges only for the player’s words and sends no sampling settings', asy
 
 test('keeps only tasks the model can answer, then tops up', async (t) => {
   const long = (n: number) => `This is a deliberately wordy and friendly question about topic number ${n}, is it not?`;
-  let drafts = 0;
-  const { ai } = await fake(t, (_path, body) => {
+  let lists = 0;
+  const { ai, calls } = await fake(t, (_path, body) => {
     const prompt = body.contents[0].parts[0].text as string;
+    if (prompt.startsWith('List')) return says(JSON.stringify({ answers: (lists++ ? [1, 2, 3, 4, 5] : [1, 4, 6, 7, 8, 9, 10]).map((n) => `ans${n}x`) }));
     if (prompt.startsWith('Prepare')) {
-      const from = drafts++ * 10;
-      return says(JSON.stringify({ tasks: [1, 2, 3, 4].map((i) => ({ question: long(from + i), answer: `ans${from + i}x`, accepted: [] })) }));
+      const ids = [...prompt.matchAll(/^- ans(\d+)x$/gm)].map((m) => Number(m[1]));
+      return says(JSON.stringify({ tasks: ids.map((n) => ({ question: long(n), answer: `ans${n}x`, accepted: [] })) }));
     }
     const asked = [...prompt.matchAll(/topic number (\d+)/g)].map((m) => Number(m[1]));
-    return says(JSON.stringify({ answers: asked.map((n) => (n === 2 || n === 3 ? 'no idea' : `ans${n}x`)) }));
+    return says(JSON.stringify({ answers: asked.map((n) => (n > 5 ? 'no idea' : `ans${n}x`)) }));
   });
-  const tasks = await ai.generate('Science', 3, []);
-  assert.deepEqual(tasks.map((x) => x.answer), ['ans1x', 'ans4x', 'ans11x']);
+  const tasks = await ai.generate('Science', 3, ['ans4x', 'The ans5x']);
+  assert.deepEqual(tasks.map((x) => x.answer).sort(), ['ans1x', 'ans2x', 'ans3x']);
+  assert.ok(!JSON.stringify(calls).includes('ans5x'), 'Gemini is never shown a used answer, because it would repeat it');
 });
 
 test('a failed marker check is tried again on the next question', async (t) => {
