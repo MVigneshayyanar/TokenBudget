@@ -32,7 +32,6 @@ Open http://localhost:3000. To try several players on one computer, use a differ
 | `DATABASE_URL` | Neon's **pooled** connection string. `pglite:./.data/db` runs a local file database instead. Tables are created on first start. |
 | `AI_PROVIDER` | `gemini` for real games. `mock` is an offline demo with 10 fixed answers that ignores the category. |
 | `GEMINI_API_KEY` | From https://aistudio.google.com/apikey. Stays on the server. |
-| `LIVE_COUNT_BASE` | Added to the real number of players on the home page (1248 by default), drifting up and down by up to about 15%. It fades out between 1,000 and 3,000 real players. `0` shows only real players. |
 | `GEMINI_MODEL` | Every player in every team uses this one model. |
 
 ## Rules in code

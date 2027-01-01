@@ -158,15 +158,3 @@ export function rank<T extends Score>(scores: T[]): (T & { rank: number })[] {
     return { ...s, rank: current };
   });
 }
-
-/**
- * The number on the home page: real players plus a starting number that drifts up and down.
- * It depends only on the time, so every visitor and every server shows the same one.
- * Once 1,000 real players are on, the added part fades, and from 3,000 the number is only real players.
- */
-export function shownPlayers(real: number, base: number, at = Date.now()): number {
-  const wave = (seconds: number) => Math.sin((at / 1000 / seconds) * 2 * Math.PI);
-  const drift = 0.09 * wave(2851) + 0.05 * wave(1129) + 0.004 * wave(67) + 0.003 * wave(23);
-  const share = Math.min(1, Math.max(0, (3000 - real) / 2000));
-  return real + Math.round(base * (1 + drift) * share);
-}

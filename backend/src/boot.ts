@@ -13,7 +13,6 @@ export async function boot() {
     webOrigin: config.WEB_ORIGIN,
     trustProxy: config.TRUST_PROXY,
     ttlDays: config.ROOM_TTL_DAYS,
-    liveCountBase: config.LIVE_COUNT_BASE,
     demo,
   });
   return { app, db, port: config.PORT, label: demo ? 'the demo AI' : config.GEMINI_MODEL };

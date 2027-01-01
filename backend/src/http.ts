@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { Ai } from './ai.js';
 import type { Db } from './db.js';
 import { Game, GameError, type Player, type Timing } from './game.js';
-import { LIMITS, shownPlayers } from './rules.js';
+import { LIMITS } from './rules.js';
 
 export interface AppOptions {
   db: Db;
@@ -18,8 +18,6 @@ export interface AppOptions {
   ttlDays?: number;
   /** Shown in the UI so nobody mistakes the demo AI for Gemini. */
   demo?: boolean;
-  /** Added to the real player count on the home page. */
-  liveCountBase?: number;
 }
 
 // Control characters and text-direction overrides can disguise a name on the scoreboard.
@@ -89,7 +87,7 @@ function parseCode(input: unknown): string {
   return result.data;
 }
 
-export function buildApp({ db, ai, webOrigin, trustProxy = 0, timing, ttlDays, demo = false, liveCountBase = 0 }: AppOptions) {
+export function buildApp({ db, ai, webOrigin, trustProxy = 0, timing, ttlDays, demo = false }: AppOptions) {
   const app = express();
   const game = new Game(db, ai, timing, ttlDays);
 
@@ -134,8 +132,7 @@ export function buildApp({ db, ai, webOrigin, trustProxy = 0, timing, ttlDays, d
 
   const liveLimit = limit({ limit: 300 });
   app.get('/api/live', liveLimit, async (_req, res) => {
-    const { players, rooms } = await game.liveNow();
-    res.set('Cache-Control', 'no-store').json({ players: shownPlayers(players, liveCountBase), rooms });
+    res.set('Cache-Control', 'no-store').json(await game.liveNow());
   });
 
   app.post('/api/rooms', createLimit, async (req, res) => {
